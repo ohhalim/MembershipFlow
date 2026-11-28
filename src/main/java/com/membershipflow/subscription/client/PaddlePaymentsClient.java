@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
@@ -77,18 +78,22 @@ public class PaddlePaymentsClient {
     }
 
     public String createTransaction(String priceId, String attemptId,
-                                    Long memberId, Long planId) {
+                                    Long memberId, Long planId, String discountId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("items", List.of(Map.of("price_id", priceId, "quantity", 1)));
+        body.put("collection_mode", "automatic");
+        if (discountId != null) {
+            body.put("discount_id", discountId);
+        }
+        body.put("custom_data", Map.of(
+                "checkout_attempt_id", attemptId,
+                "member_id", memberId,
+                "plan_id", planId));
         try {
             JsonNode response = transactionCircuitBreaker.executeSupplier(() -> restClient.post()
                     .uri("/transactions")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of(
-                            "items", List.of(Map.of("price_id", priceId, "quantity", 1)),
-                            "collection_mode", "automatic",
-                            "custom_data", Map.of(
-                                    "checkout_attempt_id", attemptId,
-                                    "member_id", memberId,
-                                    "plan_id", planId)))
+                    .body(body)
                     .retrieve()
                     .body(JsonNode.class));
             String transactionId = response == null ? null : response.path("data").path("id").asText(null);

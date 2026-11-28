@@ -42,6 +42,7 @@ public class PaddleWebhookService {
     private final SubscriptionRepository subscriptionRepository;
     private final PaymentHistoryRepository paymentHistoryRepository;
     private final PaymentWebhookEventRepository webhookEventRepository;
+    private final PaddleCouponDiscount couponDiscount;
 
     @Transactional
     public void handle(String rawBody, String signatureHeader) {
@@ -120,7 +121,7 @@ public class PaddleWebhookService {
                 .subscription(subscription)
                 .paymentProvider(PaymentProvider.PADDLE)
                 .externalTransactionId(transactionId)
-                .amount(attempt.getPlan().getPrice())
+                .amount(attempt.expectedAmount())
                 .status(PaymentStatus.SUCCESS)
                 .billedAt(occurredAt)
                 .build());
@@ -192,8 +193,9 @@ public class PaddleWebhookService {
                 && "KRW".equals(data.path("currency_code").asText())
                 && attempt.getMember().getId().equals(customData.path("member_id").asLong())
                 && attempt.getPlan().getId().equals(customData.path("plan_id").asLong())
-                && attempt.getPlan().getPrice()
+                && attempt.expectedAmount()
                     == data.path("details").path("totals").path("grand_total").asInt(-1)
+                && containsExpectedDiscount(data, attempt)
                 && containsExpectedPrice(data.path("items"), attempt);
         if (!valid) {
             throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
@@ -244,12 +246,20 @@ public class PaddleWebhookService {
                 && "KRW".equals(data.path("currency_code").asText())
                 && attempt.getMember().getId().equals(customData.path("member_id").asLong())
                 && attempt.getPlan().getId().equals(customData.path("plan_id").asLong())
-                && attempt.getPlan().getPrice()
+                && attempt.expectedAmount()
                     == data.path("details").path("totals").path("grand_total").asInt(-1)
+                && containsExpectedDiscount(data, attempt)
                 && containsExpectedPrice(data.path("items"), attempt);
         if (!valid) {
             throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
         }
+    }
+
+    private boolean containsExpectedDiscount(JsonNode data, PaddleCheckoutAttempt attempt) {
+        if (attempt.getCoupon() == null || !couponDiscount.enabled()) {
+            return true;
+        }
+        return couponDiscount.discountId().equals(data.path("discount_id").asText(null));
     }
 
     private boolean containsExpectedPrice(JsonNode items, PaddleCheckoutAttempt attempt) {
