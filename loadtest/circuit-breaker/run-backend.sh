@@ -17,5 +17,6 @@ export APP_ENVIRONMENT=loadtest
 export JSON_LOG_FILE="$LOG_DIR/membershipflow.json"
 export DISCORD_ERROR_WEBHOOK_URL=
 export APP_RATE_LIMIT_ENABLED=false
+export MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,info,prometheus,circuitbreakers
 
 exec java -jar "$JAR" > "$LOG_DIR/backend.log" 2>&1

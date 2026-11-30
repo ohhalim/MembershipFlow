@@ -1,0 +1,49 @@
+{
+  "price_latest": {
+    "count": 2001,
+    "statuses": {
+      "200": 2001
+    },
+    "p50_by_status": {
+      "200": 23.332
+    },
+    "non_200_rate": 0.0,
+    "p50": 23.332,
+    "p95": 3256.854,
+    "p99": 5439.358,
+    "max": 5558.774
+  },
+  "paddle_transaction": {
+    "count": 121,
+    "statuses": {
+      "402": 26,
+      "503": 95
+    },
+    "p50_by_status": {
+      "402": 15022.488,
+      "503": 22.152
+    },
+    "non_200_rate": 1.0,
+    "p50": 27.781,
+    "p95": 15029.054,
+    "p99": 20260.655,
+    "max": 20339.408
+  },
+  "max_busy_threads": 20.0,
+  "seconds_with_busy_at_max": 8,
+  "first_paddle_second": 10.0,
+  "circuit_transitions": [
+    {
+      "second": 27.0,
+      "transition": "CLOSED_TO_OPEN"
+    },
+    {
+      "second": 57.5,
+      "transition": "OPEN_TO_HALF_OPEN"
+    },
+    {
+      "second": 73.0,
+      "transition": "HALF_OPEN_TO_OPEN"
+    }
+  ]
+}
