@@ -9,6 +9,8 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
 
     INVALID_REQUEST(HttpStatus.BAD_REQUEST,       "INVALID_REQUEST",        "요청 형식이 올바르지 않습니다."),
+    RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND,       "RESOURCE_NOT_FOUND",     "요청한 주소를 찾을 수 없습니다."),
+    METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED",  "지원하지 않는 요청 방식입니다."),
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED,          "UNAUTHORIZED",           "인증이 필요합니다."),
     FORBIDDEN(HttpStatus.FORBIDDEN,                "FORBIDDEN",              "권한이 없습니다."),
 
