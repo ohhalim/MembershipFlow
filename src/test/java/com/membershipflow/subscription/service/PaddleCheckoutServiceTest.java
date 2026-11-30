@@ -36,14 +36,14 @@ class PaddleCheckoutServiceTest {
     void setUp() {
         service = new PaddleCheckoutService(stateService, priceResolver, paymentsClient);
         context = new PaddleCheckoutStateService.CheckoutContext(
-                "attempt-id", 10L, 20L, BillingCycle.MONTHLY, null);
+                "attempt-id", 10L, 20L, BillingCycle.MONTHLY, null, null, null);
     }
 
     @Test
     void createTransaction_attachesCreatedTransaction() {
         stubNewCheckout();
         when(paymentsClient.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L))
+                "pri_monthly", "attempt-id", 10L, 20L, null))
                 .thenReturn("txn_test");
 
         PaddleTransactionResponse response = service.createTransaction(10L, 20L);
@@ -54,16 +54,32 @@ class PaddleCheckoutServiceTest {
     }
 
     @Test
+    void createTransaction_sendsCouponDiscountAndAnswersDiscountRate() {
+        context = new PaddleCheckoutStateService.CheckoutContext(
+                "attempt-id", 10L, 20L, BillingCycle.MONTHLY, null, "dsc_attendance", 10);
+        stubNewCheckout();
+        when(paymentsClient.createTransaction(
+                "pri_monthly", "attempt-id", 10L, 20L, "dsc_attendance"))
+                .thenReturn("txn_test");
+
+        PaddleTransactionResponse response = service.createTransaction(10L, 20L);
+
+        assertThat(response.transactionId()).isEqualTo("txn_test");
+        assertThat(response.discountRate()).isEqualTo(10);
+        verify(stateService).attachTransaction("attempt-id", "txn_test");
+    }
+
+    @Test
     void createTransaction_returnsExistingTransactionWithoutCreatingAnotherOne() {
         context = new PaddleCheckoutStateService.CheckoutContext(
-                "attempt-id", 10L, 20L, BillingCycle.MONTHLY, "txn_existing");
+                "attempt-id", 10L, 20L, BillingCycle.MONTHLY, "txn_existing", null, null);
         when(stateService.create(10L, 20L)).thenReturn(context);
 
         PaddleTransactionResponse response = service.createTransaction(10L, 20L);
 
         assertThat(response.transactionId()).isEqualTo("txn_existing");
         verify(paymentsClient, never()).createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L);
+                "pri_monthly", "attempt-id", 10L, 20L, null);
         verify(stateService, never()).attachTransaction("attempt-id", "txn_existing");
     }
 
@@ -71,7 +87,7 @@ class PaddleCheckoutServiceTest {
     void createTransaction_marksAttemptFailedForExplicitClientRejection() {
         stubNewCheckout();
         when(paymentsClient.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L))
+                "pri_monthly", "attempt-id", 10L, 20L, null))
                 .thenThrow(new PaddleTransactionRejectedException(new RuntimeException()));
 
         assertThatThrownBy(() -> service.createTransaction(10L, 20L))
@@ -85,7 +101,7 @@ class PaddleCheckoutServiceTest {
     void createTransaction_keepsAttemptPendingForUncertainFailure() {
         stubNewCheckout();
         when(paymentsClient.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L))
+                "pri_monthly", "attempt-id", 10L, 20L, null))
                 .thenThrow(new BusinessException(
                         com.membershipflow.common.exception.ErrorCode.PAYMENT_FAILED_ERROR));
 
@@ -100,7 +116,7 @@ class PaddleCheckoutServiceTest {
     void createTransaction_marksAttemptFailedAndAnswersUnavailableWhenCircuitIsOpen() {
         stubNewCheckout();
         when(paymentsClient.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L))
+                "pri_monthly", "attempt-id", 10L, 20L, null))
                 .thenThrow(new PaddleCircuitOpenException(new RuntimeException()));
 
         assertThatThrownBy(() -> service.createTransaction(10L, 20L))

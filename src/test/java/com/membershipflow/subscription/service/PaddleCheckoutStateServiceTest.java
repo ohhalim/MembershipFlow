@@ -7,8 +7,11 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.membershipflow.attendance.entity.Coupon;
+import com.membershipflow.attendance.repository.CouponRepository;
 import com.membershipflow.common.exception.BusinessException;
 import com.membershipflow.member.entity.Member;
 import com.membershipflow.member.repository.MemberRepository;
@@ -24,6 +27,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -38,13 +42,80 @@ class PaddleCheckoutStateServiceTest {
     private SubscriptionRepository subscriptionRepository;
     @Mock
     private PaddleCheckoutAttemptRepository attemptRepository;
+    @Mock
+    private CouponRepository couponRepository;
 
     private PaddleCheckoutStateService stateService;
 
     @BeforeEach
     void setUp() {
         stateService = new PaddleCheckoutStateService(
-                memberRepository, planRepository, subscriptionRepository, attemptRepository);
+                memberRepository, planRepository, subscriptionRepository, attemptRepository,
+                couponRepository, new PaddleCouponDiscount("dsc_attendance"));
+    }
+
+    @Test
+    void create_appliesOldestUsableCouponToNewAttempt() {
+        Member member = mock(Member.class);
+        SubscriptionPlan plan = mock(SubscriptionPlan.class);
+        when(plan.getBillingCycle()).thenReturn(BillingCycle.MONTHLY);
+        Coupon coupon = Coupon.builder().member(member).discountRate(10).eventCode("EVENT").build();
+        stubNewAttempt(member, plan);
+        when(couponRepository
+                .findFirstByMemberIdAndUsedAtIsNullAndExpiresAtAfterOrderByCreatedAtAscIdAsc(
+                        eq(10L), any(LocalDateTime.class)))
+                .thenReturn(Optional.of(coupon));
+
+        PaddleCheckoutStateService.CheckoutContext context = stateService.create(10L, 20L);
+
+        assertThat(context.discountId()).isEqualTo("dsc_attendance");
+        assertThat(context.discountRate()).isEqualTo(10);
+        ArgumentCaptor<PaddleCheckoutAttempt> saved =
+                ArgumentCaptor.forClass(PaddleCheckoutAttempt.class);
+        verify(attemptRepository).save(saved.capture());
+        assertThat(saved.getValue().getCoupon()).isSameAs(coupon);
+    }
+
+    @Test
+    void create_leavesAttemptWithoutDiscountWhenNoCouponIsUsable() {
+        Member member = mock(Member.class);
+        SubscriptionPlan plan = mock(SubscriptionPlan.class);
+        when(plan.getBillingCycle()).thenReturn(BillingCycle.MONTHLY);
+        stubNewAttempt(member, plan);
+        when(couponRepository
+                .findFirstByMemberIdAndUsedAtIsNullAndExpiresAtAfterOrderByCreatedAtAscIdAsc(
+                        eq(10L), any(LocalDateTime.class)))
+                .thenReturn(Optional.empty());
+
+        PaddleCheckoutStateService.CheckoutContext context = stateService.create(10L, 20L);
+
+        assertThat(context.discountId()).isNull();
+        assertThat(context.discountRate()).isNull();
+    }
+
+    @Test
+    void create_ignoresCouponWhenPaddleDiscountIsNotConfigured() {
+        stateService = new PaddleCheckoutStateService(
+                memberRepository, planRepository, subscriptionRepository, attemptRepository,
+                couponRepository, new PaddleCouponDiscount(""));
+        Member member = mock(Member.class);
+        SubscriptionPlan plan = mock(SubscriptionPlan.class);
+        when(plan.getBillingCycle()).thenReturn(BillingCycle.MONTHLY);
+        stubNewAttempt(member, plan);
+
+        PaddleCheckoutStateService.CheckoutContext context = stateService.create(10L, 20L);
+
+        assertThat(context.discountId()).isNull();
+        assertThat(context.discountRate()).isNull();
+        verifyNoInteractions(couponRepository);
+    }
+
+    private void stubNewAttempt(Member member, SubscriptionPlan plan) {
+        when(memberRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(member));
+        when(planRepository.findByIdAndActiveTrue(20L)).thenReturn(Optional.of(plan));
+        when(attemptRepository.findFirstByMemberIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
+                eq(10L), eq(PaddleCheckoutAttemptStatus.PENDING), any(LocalDateTime.class)))
+                .thenReturn(Optional.empty());
     }
 
     @Test

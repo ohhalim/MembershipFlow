@@ -20,14 +20,16 @@ public class PaddleCheckoutService {
     public PaddleTransactionResponse createTransaction(Long memberId, Long planId) {
         PaddleCheckoutStateService.CheckoutContext context = stateService.create(memberId, planId);
         if (context.existingTransactionId() != null) {
-            return new PaddleTransactionResponse(context.existingTransactionId());
+            return new PaddleTransactionResponse(
+                    context.existingTransactionId(), context.discountRate());
         }
 
         String transactionId;
         try {
             transactionId = paddlePaymentsClient.createTransaction(
                     priceResolver.resolve(context.billingCycle()),
-                    context.attemptId(), context.memberId(), context.planId());
+                    context.attemptId(), context.memberId(), context.planId(),
+                    context.discountId());
         } catch (PaddleTransactionRejectedException e) {
             stateService.failRejectedTransaction(context.attemptId());
             throw new BusinessException(ErrorCode.PAYMENT_FAILED_ERROR);
@@ -36,6 +38,6 @@ public class PaddleCheckoutService {
             throw new BusinessException(ErrorCode.PAYMENT_TEMPORARILY_UNAVAILABLE);
         }
         stateService.attachTransaction(context.attemptId(), transactionId);
-        return new PaddleTransactionResponse(transactionId);
+        return new PaddleTransactionResponse(transactionId, context.discountRate());
     }
 }

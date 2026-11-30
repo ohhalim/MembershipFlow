@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -51,15 +52,40 @@ class PaddlePaymentsClientTest {
                             "plan_id":20
                           }
                         }
-                        """))
+                        """, JsonCompareMode.STRICT))
                 .andRespond(withSuccess("""
                         {"data":{"id":"txn_01m0testtransaction000000000"}}
                         """, MediaType.APPLICATION_JSON));
 
         String transactionId = client.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L);
+                "pri_monthly", "attempt-id", 10L, 20L, null);
 
         assertThat(transactionId).isEqualTo("txn_01m0testtransaction000000000");
+        server.verify();
+    }
+
+    @Test
+    void createTransaction_sendsCouponDiscountWhenGiven() {
+        server.expect(requestTo("https://sandbox-api.paddle.com/transactions"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "items":[{"price_id":"pri_monthly","quantity":1}],
+                          "collection_mode":"automatic",
+                          "discount_id":"dsc_attendance",
+                          "custom_data":{
+                            "checkout_attempt_id":"attempt-id",
+                            "member_id":10,
+                            "plan_id":20
+                          }
+                        }
+                        """, JsonCompareMode.STRICT))
+                .andRespond(withSuccess("""
+                        {"data":{"id":"txn_01m0testtransaction000000000"}}
+                        """, MediaType.APPLICATION_JSON));
+
+        client.createTransaction("pri_monthly", "attempt-id", 10L, 20L, "dsc_attendance");
+
         server.verify();
     }
 
@@ -70,7 +96,7 @@ class PaddlePaymentsClientTest {
                 .andRespond(withBadRequest());
 
         assertThatThrownBy(() -> client.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L))
+                "pri_monthly", "attempt-id", 10L, 20L, null))
                 .isInstanceOf(PaddleTransactionRejectedException.class);
         server.verify();
     }
@@ -82,7 +108,7 @@ class PaddlePaymentsClientTest {
                 .andRespond(withServiceUnavailable());
 
         assertThatThrownBy(() -> client.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L))
+                "pri_monthly", "attempt-id", 10L, 20L, null))
                 .isInstanceOf(BusinessException.class)
                 .isNotInstanceOf(PaddleTransactionRejectedException.class);
         server.verify();
@@ -95,7 +121,7 @@ class PaddlePaymentsClientTest {
         PaddlePaymentsClient openClient = new PaddlePaymentsClient(restClient, circuitBreaker);
 
         assertThatThrownBy(() -> openClient.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L))
+                "pri_monthly", "attempt-id", 10L, 20L, null))
                 .isInstanceOf(PaddleCircuitOpenException.class);
         server.verify();
     }
@@ -112,13 +138,13 @@ class PaddlePaymentsClientTest {
                 .andRespond(withTooManyRequests());
 
         assertThatThrownBy(() -> guardedClient.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L))
+                "pri_monthly", "attempt-id", 10L, 20L, null))
                 .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> guardedClient.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L))
+                "pri_monthly", "attempt-id", 10L, 20L, null))
                 .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> guardedClient.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L))
+                "pri_monthly", "attempt-id", 10L, 20L, null))
                 .isInstanceOf(PaddleTransactionRejectedException.class);
 
         assertThat(circuitBreaker.getMetrics().getNumberOfFailedCalls()).isEqualTo(3);
@@ -135,10 +161,10 @@ class PaddlePaymentsClientTest {
                 .andRespond(withResourceNotFound());
 
         assertThatThrownBy(() -> guardedClient.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L))
+                "pri_monthly", "attempt-id", 10L, 20L, null))
                 .isInstanceOf(PaddleTransactionRejectedException.class);
         assertThatThrownBy(() -> guardedClient.createTransaction(
-                "pri_monthly", "attempt-id", 10L, 20L))
+                "pri_monthly", "attempt-id", 10L, 20L, null))
                 .isInstanceOf(PaddleTransactionRejectedException.class);
 
         assertThat(circuitBreaker.getMetrics().getNumberOfFailedCalls()).isZero();
