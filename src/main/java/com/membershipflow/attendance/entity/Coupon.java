@@ -15,6 +15,8 @@ import java.util.UUID;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Coupon {
+    private static final int VALID_DAYS = 30;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -30,7 +32,7 @@ public class Coupon {
     @Column(name = "discount_rate", nullable = false)
     private int discountRate;
 
-    @Column(name = "expires_at")
+    @Column(name = "expires_at", nullable = false)
     private LocalDateTime expiresAt;
 
     @Column(name = "used_at")
@@ -48,6 +50,24 @@ public class Coupon {
         this.member = member;
         this.attendance = attendance;
         this.createdAt = LocalDateTime.now();
+        this.expiresAt = createdAt.toLocalDate().plusDays(VALID_DAYS).atStartOfDay();
         this.eventCode = eventCode;
+    }
+
+    public CouponStatus status(LocalDateTime now) {
+        if (usedAt != null) {
+            return CouponStatus.USED;
+        }
+        return expiresAt.isAfter(now) ? CouponStatus.AVAILABLE : CouponStatus.EXPIRED;
+    }
+
+    public int discountAmount(int price) {
+        return price * discountRate / 100;
+    }
+
+    public void use(LocalDateTime usedAt) {
+        if (this.usedAt == null) {
+            this.usedAt = usedAt;
+        }
     }
 }

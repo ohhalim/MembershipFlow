@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.lenient;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.membershipflow.attendance.entity.Coupon;
 import com.membershipflow.common.exception.BusinessException;
 import com.membershipflow.common.exception.ErrorCode;
 import com.membershipflow.member.entity.Member;
@@ -53,7 +54,8 @@ class PaddleWebhookServiceTest {
     void setUp() {
         service = new PaddleWebhookService(
                 new ObjectMapper(), verifier, priceResolver, attemptRepository,
-                subscriptionRepository, paymentHistoryRepository, webhookEventRepository);
+                subscriptionRepository, paymentHistoryRepository, webhookEventRepository,
+                new PaddleCouponDiscount("dsc_attendance"));
 
         Member member = Member.builder().id(10L).email("buyer@test.com").build();
         SubscriptionPlan plan = mock(SubscriptionPlan.class);
@@ -89,6 +91,50 @@ class PaddleWebhookServiceTest {
         assertThat(history.getValue().getPaymentProvider()).isEqualTo(PaymentProvider.PADDLE);
         assertThat(history.getValue().getExternalTransactionId()).isEqualTo("txn_test");
         then(verifier).should().verify(completedEvent(), "signed-header");
+    }
+
+    @Test
+    void completedTransactionWithCoupon_acceptsDiscountedTotalAndMarksCouponUsed() {
+        Coupon coupon = applyCoupon();
+        stubInitialCompletion();
+        given(subscriptionRepository.findByMemberId(10L)).willReturn(Optional.empty());
+        given(subscriptionRepository.save(any(Subscription.class)))
+                .willAnswer(invocation -> invocation.getArgument(0));
+
+        service.handle(discountedCompletedEvent("9000", "dsc_attendance"), "signed-header");
+
+        assertThat(attempt.getStatus()).isEqualTo(PaddleCheckoutAttemptStatus.COMPLETED);
+        assertThat(coupon.getUsedAt()).isEqualTo(LocalDateTime.of(2026, 8, 24, 10, 0));
+        ArgumentCaptor<PaymentHistory> history = ArgumentCaptor.forClass(PaymentHistory.class);
+        then(paymentHistoryRepository).should().save(history.capture());
+        assertThat(history.getValue().getAmount()).isEqualTo(9_000);
+    }
+
+    @Test
+    void completedTransactionWithCoupon_rejectsFullPriceTotal() {
+        Coupon coupon = applyCoupon();
+        stubInitialCompletion();
+
+        assertThatThrownBy(() -> service.handle(
+                discountedCompletedEvent("10000", "dsc_attendance"), "signed-header"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getErrorCode())
+                                .isEqualTo(ErrorCode.PAYMENT_DATA_MISMATCH));
+        assertThat(attempt.getStatus()).isEqualTo(PaddleCheckoutAttemptStatus.PENDING);
+        assertThat(coupon.getUsedAt()).isNull();
+    }
+
+    @Test
+    void completedTransactionWithCoupon_rejectsOtherDiscount() {
+        Coupon coupon = applyCoupon();
+        stubInitialCompletion();
+
+        assertThatThrownBy(() -> service.handle(
+                discountedCompletedEvent("9000", "dsc_other"), "signed-header"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getErrorCode())
+                                .isEqualTo(ErrorCode.PAYMENT_DATA_MISMATCH));
+        assertThat(coupon.getUsedAt()).isNull();
     }
 
     @Test
@@ -155,6 +201,32 @@ class PaddleWebhookServiceTest {
                         exception -> assertThat(exception.getErrorCode())
                                 .isEqualTo(ErrorCode.PAYMENT_WEBHOOK_RETRY_REQUIRED));
         then(webhookEventRepository).should(never()).save(any());
+    }
+
+    private Coupon applyCoupon() {
+        Coupon coupon = Coupon.builder()
+                .member(attempt.getMember())
+                .discountRate(10)
+                .eventCode("ATTENDANCE_2026_FALL")
+                .build();
+        attempt.applyCoupon(coupon);
+        return coupon;
+    }
+
+    private void stubInitialCompletion() {
+        given(webhookEventRepository.existsByPaymentProviderAndExternalEventId(
+                PaymentProvider.PADDLE, "evt_test")).willReturn(false);
+        given(attemptRepository.findByIdForUpdate("attempt-id")).willReturn(Optional.of(attempt));
+        given(paymentHistoryRepository.findByExternalTransactionId("txn_test"))
+                .willReturn(Optional.empty());
+        lenient().when(priceResolver.resolve(BillingCycle.MONTHLY)).thenReturn("pri_monthly");
+    }
+
+    private String discountedCompletedEvent(String grandTotal, String discountId) {
+        return completedEvent()
+                .replace("\"grand_total\":\"10000\"", "\"grand_total\":\"" + grandTotal + "\"")
+                .replace("\"collection_mode\":\"automatic\",",
+                        "\"collection_mode\":\"automatic\",\"discount_id\":\"" + discountId + "\",");
     }
 
     private String completedEvent() {

@@ -153,12 +153,13 @@ class SubscriptionControllerTest {
     @DisplayName("POST /api/v1/subscriptions/paddle/transactions — 인증 회원의 Paddle 거래를 생성한다")
     void createPaddleTransaction_returnsTransactionId() throws Exception {
         given(paddleCheckoutService.createTransaction(MEMBER_ID, 1L))
-                .willReturn(new PaddleTransactionResponse("txn_test"));
+                .willReturn(new PaddleTransactionResponse("txn_test", 10));
 
         mockMvc.perform(post("/api/v1/subscriptions/paddle/transactions")
                         .param("planId", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.transactionId").value("txn_test"));
+                .andExpect(jsonPath("$.transactionId").value("txn_test"))
+                .andExpect(jsonPath("$.discountRate").value(10));
     }
 
     @Test
