@@ -4,7 +4,7 @@
 
 - 이름: `membershipflow-sandbox-2026-11` (샌드박스)
 - 발급: 2026-11-30
-- 만료: 확인 필요 (발급 화면 기본값은 90일, 2027-02-28)
+- 만료: 발급 시 선택 가능한 최대 기간으로 설정. 2027년 말 무렵(발급자 기억, 정확한 날짜는 대시보드 Authentication의 Expires 열에서 확인 필요)
 - 권한: Customers 읽기, Discounts 읽기·쓰기, Prices 읽기, Products 읽기, Subscriptions 읽기·쓰기, Transactions 읽기·쓰기
 - 사용처: 운영 `/opt/membershipflow/.env`의 `PADDLE_API_KEY`, 로컬 `.env`
 - 쓰는 기능: 결제 거래 생성, 구독 해지 예약, 할인 생성과 거래 미리보기(운영 작업)
