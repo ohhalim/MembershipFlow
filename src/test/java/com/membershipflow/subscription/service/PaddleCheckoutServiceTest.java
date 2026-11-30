@@ -2,12 +2,14 @@ package com.membershipflow.subscription.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.membershipflow.common.exception.BusinessException;
 import com.membershipflow.common.exception.ErrorCode;
+import com.membershipflow.subscription.client.PaddleAuthenticationException;
 import com.membershipflow.subscription.client.PaddleCircuitOpenException;
 import com.membershipflow.subscription.client.PaddlePaymentsClient;
 import com.membershipflow.subscription.client.PaddleTransactionRejectedException;
@@ -110,6 +112,21 @@ class PaddleCheckoutServiceTest {
 
         verify(stateService, never()).failRejectedTransaction("attempt-id");
         verify(stateService, never()).attachTransaction("attempt-id", "txn_test");
+    }
+
+    @Test
+    void createTransaction_marksAttemptFailedAndAnswersUnavailableWhenPaddleAuthenticationFails() {
+        stubNewCheckout();
+        when(paymentsClient.createTransaction(
+                "pri_monthly", "attempt-id", 10L, 20L, null))
+                .thenThrow(new PaddleAuthenticationException(new RuntimeException()));
+
+        assertThatThrownBy(() -> service.createTransaction(10L, 20L))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(
+                        exception.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_TEMPORARILY_UNAVAILABLE));
+
+        verify(stateService).failRejectedTransaction("attempt-id");
+        verify(stateService, never()).attachTransaction(any(), any());
     }
 
     @Test
