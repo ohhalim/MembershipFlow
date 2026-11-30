@@ -1,0 +1,3 @@
+2026-11-30T16:15:05.875+09:00 ERROR 22672 --- [MembershipFlow] [io-8081-exec-18] c.m.s.client.PaddlePaymentsClient        : Paddle 거래 생성 서킷 열림: failureRate=100.0, slowCallRate=100.0
+2026-11-30T16:15:35.877+09:00  WARN 22672 --- [MembershipFlow] [nio-8081-exec-4] c.m.s.client.PaddlePaymentsClient        : Paddle 거래 생성 서킷 상태 변경: State transition from OPEN to HALF_OPEN
+2026-11-30T16:15:41.389+09:00  WARN 22672 --- [MembershipFlow] [io-8081-exec-10] c.m.s.client.PaddlePaymentsClient        : Paddle 거래 생성 서킷 상태 변경: State transition from HALF_OPEN to OPEN

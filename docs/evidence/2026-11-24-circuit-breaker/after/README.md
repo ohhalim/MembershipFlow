@@ -15,7 +15,7 @@
 - 적용 전과 다른 측정 절차
   - 측정용 실행에서만 actuator `circuitbreakers` 엔드포인트를 노출하고, 매 측정 시작 직전에 서킷을 CLOSED로 되돌렸다. 앞 측정에서 열린 서킷이 다음 측정으로 넘어가지 않게 하기 위함이다. 운영 설정에는 이 엔드포인트가 노출되지 않는다
   - JVM은 재시작하지 않았다. 적용 전과 같이 시험 실행 1회 뒤 이어서 측정했다
-  - 서킷 상태 변경 로그를 측정마다 `run-*/circuit-events.log`로 남겼다
+  - 서킷 상태 변경 로그를 측정마다 `run-*/circuit-events.txt`(전환 시각은 `run-*/analysis.json`의 `circuit_transitions`에도 있음)로 남겼다
 - 3회 측정. 1회차는 다시 쟀다(한계 참고)
 
 ## 사실
@@ -114,5 +114,5 @@ cd ../.. && ./gradlew bootJar -x test
 ./loadtest/circuit-breaker/run.sh after-1
 python3 -I loadtest/circuit-breaker/compare.py build/loadtest/before-1 build/loadtest/after-1
 ```
-- 결과는 `build/loadtest/<이름>/`에 생긴다. `run.sh`는 시드 직후 서킷을 CLOSED로 되돌리고, 측정 중 서킷 상태 변경 로그를 `circuit-events.log`로 남긴다
+- 결과는 `build/loadtest/<이름>/`에 생긴다. `run.sh`는 시드 직후 서킷을 CLOSED로 되돌리고, 측정 중 서킷 상태 변경 로그를 `circuit-events.log`로 남긴다(`.log`는 저장소에서 제외되므로 증거 폴더에는 `.txt`로 복사)
 - 측정 중 PC가 잠들지 않게 한다(`caffeinate`, 노트북 덮개 열어 두기)

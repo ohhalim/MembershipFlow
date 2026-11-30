@@ -8,6 +8,7 @@ import io.github.resilience4j.springboot3.circuitbreaker.autoconfigure.CircuitBr
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.http.HttpStatus;
@@ -32,7 +33,7 @@ class PaddleTransactionCircuitConfigTest {
             assertThat(config.getMinimumNumberOfCalls()).isEqualTo(5);
             assertThat(config.getFailureRateThreshold()).isEqualTo(50f);
             assertThat(config.getSlowCallRateThreshold()).isEqualTo(50f);
-            assertThat(config.getSlowCallDurationThreshold()).isEqualTo(Duration.ofSeconds(5));
+            assertThat(config.getSlowCallDurationThreshold()).isEqualTo(Duration.ofSeconds(3));
             assertThat(config.getWaitIntervalFunctionInOpenState().apply(1)).isEqualTo(30_000L);
             assertThat(config.getPermittedNumberOfCallsInHalfOpenState()).isEqualTo(2);
             assertThat(config.getRecordExceptionPredicate().test(
@@ -41,6 +42,22 @@ class PaddleTransactionCircuitConfigTest {
             assertThat(config.getRecordExceptionPredicate().test(
                     HttpClientErrorException.create(HttpStatus.TOO_MANY_REQUESTS, "", null, null, null)))
                     .isTrue();
+        });
+    }
+
+    @Test
+    void applicationConfigKeepsReadTimeoutAboveSlowCallThreshold() {
+        contextRunner.run(context -> {
+            Duration readTimeout = Binder.get(context.getEnvironment())
+                    .bind("paddle.read-timeout", Duration.class)
+                    .get();
+            Duration slowCall = context.getBean(CircuitBreakerRegistry.class)
+                    .circuitBreaker(PaddlePaymentsClient.TRANSACTION_CIRCUIT)
+                    .getCircuitBreakerConfig()
+                    .getSlowCallDurationThreshold();
+
+            assertThat(readTimeout).isEqualTo(Duration.ofSeconds(5));
+            assertThat(readTimeout).isGreaterThan(slowCall);
         });
     }
 }
