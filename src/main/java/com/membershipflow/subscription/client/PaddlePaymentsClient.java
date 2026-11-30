@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -106,6 +107,11 @@ public class PaddlePaymentsClient {
         } catch (BusinessException e) {
             throw e;
         } catch (RestClientResponseException e) {
+            if (isAuthenticationFailure(e)) {
+                log.error("Paddle 인증 실패로 거래 생성 불가, API 키 만료와 권한 확인 필요: attemptId={}, status={}",
+                        attemptId, e.getStatusCode().value());
+                throw new PaddleAuthenticationException(e);
+            }
             if (e.getStatusCode().is4xxClientError()) {
                 log.warn("Paddle 거래 생성 거절: attemptId={}, status={}",
                         attemptId, e.getStatusCode().value());
@@ -146,10 +152,23 @@ public class PaddlePaymentsClient {
                             .toLocalDateTime());
         } catch (BusinessException e) {
             throw e;
+        } catch (RestClientResponseException e) {
+            if (isAuthenticationFailure(e)) {
+                log.error("Paddle 인증 실패로 구독 해지 예약 불가, API 키 만료와 권한 확인 필요: subscriptionId={}, status={}",
+                        subscriptionId, e.getStatusCode().value());
+                throw new BusinessException(ErrorCode.PAYMENT_TEMPORARILY_UNAVAILABLE);
+            }
+            log.error("Paddle 구독 해지 예약 실패: subscriptionId={}", subscriptionId, e);
+            throw new BusinessException(ErrorCode.PAYMENT_STATUS_CHECK_FAILED);
         } catch (RestClientException | java.time.format.DateTimeParseException e) {
             log.error("Paddle 구독 해지 예약 실패: subscriptionId={}", subscriptionId, e);
             throw new BusinessException(ErrorCode.PAYMENT_STATUS_CHECK_FAILED);
         }
+    }
+
+    private static boolean isAuthenticationFailure(RestClientResponseException e) {
+        int status = e.getStatusCode().value();
+        return status == HttpStatus.UNAUTHORIZED.value() || status == HttpStatus.FORBIDDEN.value();
     }
 
     public record CancellationResult(LocalDateTime effectiveAt) {}

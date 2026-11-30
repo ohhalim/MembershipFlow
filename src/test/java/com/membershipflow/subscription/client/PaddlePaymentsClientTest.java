@@ -9,21 +9,29 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withResourceNotFound;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServiceUnavailable;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withTooManyRequests;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withUnauthorizedRequest;
 
 import com.membershipflow.common.exception.BusinessException;
+import com.membershipflow.common.exception.ErrorCode;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import java.net.SocketTimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+@ExtendWith(OutputCaptureExtension.class)
 class PaddlePaymentsClientTest {
 
     private MockRestServiceServer server;
@@ -172,6 +180,42 @@ class PaddlePaymentsClientTest {
         server.verify();
     }
 
+    @Test
+    void createTransaction_reportsAuthenticationFailureAsErrorWithoutCountingCircuitFailure(CapturedOutput output) {
+        CircuitBreaker circuitBreaker = transactionCircuitBreaker();
+        PaddlePaymentsClient guardedClient = new PaddlePaymentsClient(restClient, circuitBreaker);
+        server.expect(requestTo("https://sandbox-api.paddle.com/transactions"))
+                .andRespond(withUnauthorizedRequest());
+        server.expect(requestTo("https://sandbox-api.paddle.com/transactions"))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+        assertThatThrownBy(() -> guardedClient.createTransaction(
+                "pri_monthly", "attempt-id", 10L, 20L, null))
+                .isInstanceOf(PaddleAuthenticationException.class);
+        assertThatThrownBy(() -> guardedClient.createTransaction(
+                "pri_monthly", "attempt-id", 10L, 20L, null))
+                .isInstanceOf(PaddleAuthenticationException.class);
+
+        assertThat(output.getOut()).contains("ERROR").contains("Paddle 인증 실패로 거래 생성 불가")
+                .contains("status=401").contains("status=403");
+        assertThat(circuitBreaker.getMetrics().getNumberOfFailedCalls()).isZero();
+        server.verify();
+    }
+
+    @Test
+    void createTransaction_keepsOtherClientRejectionAsWarning(CapturedOutput output) {
+        server.expect(requestTo("https://sandbox-api.paddle.com/transactions"))
+                .andRespond(withBadRequest());
+
+        assertThatThrownBy(() -> client.createTransaction(
+                "pri_monthly", "attempt-id", 10L, 20L, null))
+                .isInstanceOf(PaddleTransactionRejectedException.class);
+
+        assertThat(output.getOut()).contains("WARN").contains("Paddle 거래 생성 거절")
+                .doesNotContain("Paddle 인증 실패");
+        server.verify();
+    }
+
     private CircuitBreaker transactionCircuitBreaker() {
         return CircuitBreaker.of("paddleTransaction", CircuitBreakerConfig.custom()
                 .slidingWindowSize(10)
@@ -204,6 +248,31 @@ class PaddlePaymentsClientTest {
                 client.cancelSubscription("sub_test");
 
         assertThat(result.effectiveAt()).isNotNull();
+        server.verify();
+    }
+
+    @Test
+    void cancelSubscription_answersUnavailableAndReportsErrorWhenAuthenticationFails(CapturedOutput output) {
+        server.expect(requestTo("https://sandbox-api.paddle.com/subscriptions/sub_test/cancel"))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+        assertThatThrownBy(() -> client.cancelSubscription("sub_test"))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(
+                        exception.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_TEMPORARILY_UNAVAILABLE));
+
+        assertThat(output.getOut()).contains("ERROR").contains("Paddle 인증 실패로 구독 해지 예약 불가")
+                .contains("status=403");
+        server.verify();
+    }
+
+    @Test
+    void cancelSubscription_keepsStatusCheckFailureForServerError() {
+        server.expect(requestTo("https://sandbox-api.paddle.com/subscriptions/sub_test/cancel"))
+                .andRespond(withServiceUnavailable());
+
+        assertThatThrownBy(() -> client.cancelSubscription("sub_test"))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(
+                        exception.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_STATUS_CHECK_FAILED));
         server.verify();
     }
 }
