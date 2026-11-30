@@ -76,7 +76,7 @@ paddle:
   coupon-discount-id: ${PADDLE_COUPON_DISCOUNT_ID:}
   webhook-secret: ${PADDLE_WEBHOOK_SECRET:pdl_ntfset_dummy}
   connect-timeout: ${PADDLE_CONNECT_TIMEOUT:5s}
-  read-timeout: ${PADDLE_READ_TIMEOUT:15s}
+  read-timeout: ${PADDLE_READ_TIMEOUT:5s}
   webhook-tolerance: ${PADDLE_WEBHOOK_TOLERANCE:5m}
 
 resilience4j:
@@ -88,7 +88,7 @@ resilience4j:
         minimum-number-of-calls: 5
         failure-rate-threshold: 50
         slow-call-rate-threshold: 50
-        slow-call-duration-threshold: ${PADDLE_CIRCUIT_SLOW_CALL_THRESHOLD:5s}
+        slow-call-duration-threshold: ${PADDLE_CIRCUIT_SLOW_CALL_THRESHOLD:3s}
         wait-duration-in-open-state: 30s
         permitted-number-of-calls-in-half-open-state: 2
         record-failure-predicate: com.membershipflow.subscription.client.PaddleCircuitFailurePredicate
