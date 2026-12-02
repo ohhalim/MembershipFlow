@@ -12,6 +12,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 class DongbuCollectorTest {
 
@@ -128,5 +129,31 @@ class DongbuCollectorTest {
         // then — '45+퍼9'에서 leading digit만 파싱 → 45
         assertThat(result).hasSize(1);
         assertThat(result.get(0).holes()).isEqualTo(45);
+    }
+
+    @Test
+    @DisplayName("구분 칸의 상품명은 회원권 종류와 별도로 상품명으로 담는다")
+    void parse_productInMembershipColumn_keepsProductName() {
+        Document doc = Jsoup.parse("""
+                <table class="regtable">
+                  <tbody>
+                    <tr><td>레이크우드</td><td>일반(개인)</td><td>36</td><td>10,000</td><td>10,000</td><td>-</td></tr>
+                    <tr><td>레이크우드</td><td>프리빌리지(개인)</td><td>36</td><td>22,000</td><td>22,000</td><td>-</td></tr>
+                    <tr><td>아시아나</td><td>주중가족</td><td>36</td><td>20,200</td><td>20,200</td><td>-</td></tr>
+                    <tr><td>아시아나</td><td>주중개인</td><td>36</td><td>15,000</td><td>15,000</td><td>-</td></tr>
+                  </tbody>
+                </table>
+                """);
+
+        List<CollectedPrice> result = collector.parse(doc);
+
+        assertThat(result)
+                .extracting(CollectedPrice::courseName, CollectedPrice::productName,
+                        CollectedPrice::membershipType, CollectedPrice::price)
+                .containsExactly(
+                        tuple("레이크우드", null, MembershipType.REGULAR, 100_000_000L),
+                        tuple("레이크우드", "프리빌리지", MembershipType.REGULAR, 220_000_000L),
+                        tuple("아시아나", "주중가족", MembershipType.WEEKDAY, 202_000_000L),
+                        tuple("아시아나", "주중개인", MembershipType.WEEKDAY, 150_000_000L));
     }
 }
