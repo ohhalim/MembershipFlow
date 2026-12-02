@@ -100,6 +100,9 @@ attendance:
     start-date: ${ATTENDANCE_EVENT_START_DATE:2026-10-20}
     end-date: ${ATTENDANCE_EVENT_END_DATE:2026-11-20}
 
+collect:
+  network-retry-delays: ${COLLECT_NETWORK_RETRY_DELAYS:1m,5m}
+
 # 에러 알림 (#188). 비어있으면 DiscordLogbackAppender가 no-op으로 동작
 discord:
   webhook:
