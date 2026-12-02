@@ -1,12 +1,24 @@
 package com.membershipflow.collect.collector;
 
 import com.membershipflow.course.entity.MembershipType;
+import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 public final class MembershipTypeMapper {
 
+    private static final List<String> PRODUCT_NAMES = List.of("프리빌리지", "플러스", "주중가족", "주중개인");
+
     private MembershipTypeMapper() {}
+
+    public static String productName(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        return PRODUCT_NAMES.stream()
+                .filter(s::startsWith)
+                .findFirst()
+                .orElse(null);
+    }
 
     public static MembershipType map(String raw) {
         if (raw == null) return MembershipType.REGULAR;

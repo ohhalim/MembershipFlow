@@ -66,7 +66,8 @@ public class DongbuCollector implements PriceCollector {
 
             result.add(new CollectedPrice(
                     courseName, null, CourseType.GOLF,
-                    membershipType, holes, price, SOURCE_NAME));
+                    membershipType, holes, price, SOURCE_NAME,
+                    null, MembershipTypeMapper.productName(membershipRaw)));
         }
 
         log.info("[{}] 파싱 완료: {}건", SOURCE_NAME, result.size());

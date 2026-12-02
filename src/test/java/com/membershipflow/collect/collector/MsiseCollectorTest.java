@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 class MsiseCollectorTest {
 
@@ -255,5 +256,29 @@ class MsiseCollectorTest {
                 CourseNameNormalizer.normalize(gaya.courseName());
         assertThat(gayaNormalized.name()).isEqualTo("가야");
         assertThat(gayaNormalized.type()).isNull(); // 이름 자체에는 구분이 없음 — 구분 컬럼(우대)이 이미 membershipType에 반영됨
+    }
+
+    @Test
+    @DisplayName("구분 칸의 상품명은 회원권 종류와 별도로 상품명으로 담는다")
+    void parse_productInMembershipColumn_keepsProductName() {
+        Document doc = Jsoup.parse("""
+                <table class="regtable">
+                  <tbody>
+                    <tr><td>솔모로</td><td>일반</td><td>36</td><td>8,850</td><td>8,850</td><td>-</td></tr>
+                    <tr><td>솔모로</td><td>플러스</td><td>36</td><td>25,000</td><td>25,000</td><td>-</td></tr>
+                    <tr><td>뉴스프링빌</td><td>주중가족 분5000</td><td>18</td><td>8,900</td><td>8,900</td><td>-</td></tr>
+                  </tbody>
+                </table>
+                """);
+
+        List<CollectedPrice> result = collector.parse(doc);
+
+        assertThat(result)
+                .extracting(CollectedPrice::courseName, CollectedPrice::productName,
+                        CollectedPrice::membershipType, CollectedPrice::price)
+                .containsExactly(
+                        tuple("솔모로", null, MembershipType.REGULAR, 88_500_000L),
+                        tuple("솔모로", "플러스", MembershipType.REGULAR, 250_000_000L),
+                        tuple("뉴스프링빌", "주중가족", MembershipType.WEEKDAY, 89_000_000L));
     }
 }
