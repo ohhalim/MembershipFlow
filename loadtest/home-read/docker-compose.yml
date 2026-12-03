@@ -1,0 +1,38 @@
+name: mf-readload
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: loadtest-root
+      MYSQL_DATABASE: membershipflow
+      MYSQL_CHARACTER_SET_SERVER: utf8mb4
+      MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+    volumes:
+      - ./data/public-tables.sql.gz:/docker-entrypoint-initdb.d/01-data.sql.gz:ro
+    cpuset: "0,1"
+    mem_limit: 700m
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-ploadtest-root"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+  backend:
+    image: amazoncorretto:21-alpine-jdk
+    command: ["sh", "-c", "exec java -Duser.timezone=Asia/Seoul -Xmx476m -jar /app/app.jar"]
+    working_dir: /app
+    volumes:
+      - ./app.jar:/app/app.jar:ro
+    environment:
+      DB_HOST: mysql
+      DB_USERNAME: root
+      DB_PASSWORD: loadtest-root
+      APP_RATE_LIMIT_ENABLED: "false"
+      APP_ENVIRONMENT: loadtest
+      JSON_LOG_FILE: /tmp/mf.json
+    ports:
+      - "127.0.0.1:18081:8081"
+    cpuset: "0,1"
+    mem_limit: 1g
+    depends_on:
+      mysql:
+        condition: service_healthy
