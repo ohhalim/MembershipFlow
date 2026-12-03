@@ -17,34 +17,69 @@ import com.membershipflow.course.entity.MembershipType;
 import com.membershipflow.course.repository.CourseInfoRepository;
 import com.membershipflow.course.repository.MembershipCourseRepository;
 import com.membershipflow.price.entity.PriceHistory;
+import com.membershipflow.price.event.PriceDataUpdatedEvent;
 import com.membershipflow.price.service.PriceService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.interceptor.SimpleKey;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class CourseService {
 
+    public static final String SUMMARY_CACHE = "market-summary";
+    public static final String RANKING_CACHE = "market-ranking";
+    public static final String SOURCE_COMPARISON_CACHE = "market-source-comparison";
+    public static final String LIST_CACHE = "course-list";
+    private static final List<String> MARKET_CACHES =
+            List.of(SUMMARY_CACHE, RANKING_CACHE, SOURCE_COMPARISON_CACHE, LIST_CACHE);
+    private static final int CACHEABLE_LIST_PAGE_SIZE = 20;
+    private static final int CACHEABLE_LIST_MAX_PAGE = 50;
+
     private final MembershipCourseRepository courseRepository;
     private final CourseInfoRepository courseInfoRepository;
     private final PriceService priceService;
+    private final CacheManager cacheManager;
+    private final PlatformTransactionManager transactionManager;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Page<CourseListItemResponse> search(String q, CourseType courseType,
                                                 MembershipType membershipType, String region,
                                                 String sort, Pageable pageable) {
+        String listSort = normalizeListSort(sort);
+        if (!isCacheableList(q, region, pageable)) {
+            return readOnly(() -> searchUncached(q, courseType, membershipType, region, listSort, pageable));
+        }
+        return cached(LIST_CACHE,
+                new SimpleKey(courseType, membershipType, listSort,
+                        pageable.getPageNumber(), pageable.getPageSize()),
+                () -> searchUncached(null, courseType, membershipType, null, listSort, pageable));
+    }
+
+    private Page<CourseListItemResponse> searchUncached(String q, CourseType courseType,
+                                                        MembershipType membershipType, String region,
+                                                        String sort, Pageable pageable) {
         boolean priceSort = "price_asc".equals(sort) || "price_desc".equals(sort) || "latest".equals(sort);
 
         if (priceSort) {
@@ -259,27 +294,35 @@ public class CourseService {
         }
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public RankingPageResponse getRanking(String period, String sort,
                                           CourseType courseType, int page, int size) {
-        LocalDateTime baseTime = LocalDateTime.now().minus(parsePeriod(period));
+        String periodKey = normalizePeriod(period);
+        String courseTypeName = courseType != null ? courseType.name() : null;
+        String normalizedSort = "LOSS".equalsIgnoreCase(sort) ? "LOSS" : "GAIN";
+        List<RankingItemResponse> ranking = cached(RANKING_CACHE,
+                new SimpleKey(periodKey, normalizedSort, courseTypeName),
+                () -> loadRanking(periodKey, normalizedSort, courseTypeName));
+
+        long offset = (long) page * size;
+        int from = (int) Math.min(offset, ranking.size());
+        int to = (int) Math.min(offset + size, ranking.size());
+        return new RankingPageResponse(
+                ranking.subList(from, to), page, size, ranking.size(), to < ranking.size());
+    }
+
+    private List<RankingItemResponse> loadRanking(String periodKey, String sort, String courseTypeName) {
+        LocalDateTime baseTime = LocalDateTime.now().minus(parsePeriod(periodKey));
         long periodDays = java.time.temporal.ChronoUnit.DAYS.between(baseTime, LocalDateTime.now());
         long windowDays = Math.max(7, periodDays);
         LocalDateTime searchFrom = baseTime.minusDays(windowDays);
         LocalDateTime searchTo = baseTime.plusDays(windowDays);
-        String courseTypeName = courseType != null ? courseType.name() : null;
-        String normalizedSort = "LOSS".equalsIgnoreCase(sort) ? "LOSS" : "GAIN";
-        long offset = (long) page * size;
 
         List<Object[]> rows = courseRepository.findRankingPage(
-                baseTime, searchFrom, searchTo, courseTypeName, normalizedSort, size, offset);
-        long totalElements = courseRepository.countRanking(
-                baseTime, searchFrom, searchTo, courseTypeName, normalizedSort);
-
-        List<RankingItemResponse> content = java.util.stream.IntStream.range(0, rows.size())
-                .mapToObj(index -> toRankingItem(rows.get(index), offset + index + 1))
+                baseTime, searchFrom, searchTo, courseTypeName, sort, Integer.MAX_VALUE, 0);
+        return IntStream.range(0, rows.size())
+                .mapToObj(index -> toRankingItem(rows.get(index), index + 1))
                 .toList();
-        return new RankingPageResponse(
-                content, page, size, totalElements, offset + content.size() < totalElements);
     }
 
     private RankingItemResponse toRankingItem(Object[] row, long rank) {
@@ -297,7 +340,12 @@ public class CourseService {
     }
 
     // 시장 요약: 오늘 갱신 종목 수 + 1일 기준 상승/하락 종목 수 + 거래소 스프레드 지표
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public MarketSummaryResponse getSummary() {
+        return cached(SUMMARY_CACHE, SimpleKey.EMPTY, this::loadSummary);
+    }
+
+    private MarketSummaryResponse loadSummary() {
         List<MembershipCourse> all = courseRepository.findAllByActiveTrue();
         if (all.isEmpty()) return new MarketSummaryResponse(0, 0, 0, 0, 0.0);
 
@@ -305,28 +353,26 @@ public class CourseService {
                 java.time.LocalDate.now().atStartOfDay());
 
         List<Long> ids = all.stream().map(MembershipCourse::getId).toList();
-        Map<Long, PriceHistory> currentMap = priceService.getCurrentPriceBatch(ids);
-        Map<Long, PriceHistory> baseMap    = priceService.getBasePriceBatch(ids, LocalDateTime.now().minusDays(1));
-
-        int risers = 0, fallers = 0;
-        for (Long id : ids) {
-            PriceHistory current = currentMap.get(id);
-            PriceHistory base    = baseMap.get(id);
-            if (current == null || base == null || base.getPrice() == 0) continue;
-            long diff = current.getPrice() - base.getPrice();
-            if (diff > 0) risers++;
-            else if (diff < 0) fallers++;
-        }
-
-        // 거래소 스프레드: 소스 2개 이상인 활성 종목 수 + 최대 가격차율(%)
-        // getSourceComparison과 동일하게 코스별 소스별 가격을 그룹핑해 재사용
         Map<Long, List<Long>> pricesByCourse = priceService.getLatestPerSourceRows(ids).stream()
                 .collect(Collectors.groupingBy(
                         row -> ((Number) row[0]).longValue(),
                         Collectors.mapping(
                                 row -> ((Number) row[2]).longValue(),
                                 Collectors.toList())));
+        Map<Long, PriceHistory> baseMap    = priceService.getBasePriceBatch(ids, LocalDateTime.now().minusDays(1));
 
+        int risers = 0, fallers = 0;
+        for (Long id : ids) {
+            List<Long> currentPrices = pricesByCourse.get(id);
+            PriceHistory base    = baseMap.get(id);
+            if (currentPrices == null || base == null || base.getPrice() == 0) continue;
+            long diff = Collections.min(currentPrices) - base.getPrice();
+            if (diff > 0) risers++;
+            else if (diff < 0) fallers++;
+        }
+
+        // 거래소 스프레드: 소스 2개 이상인 활성 종목 수 + 최대 가격차율(%)
+        // getSourceComparison과 동일하게 코스별 소스별 가격을 그룹핑해 재사용
         int comparedCourses = 0;
         double maxSpreadRate = 0.0;
         for (List<Long> prices : pricesByCourse.values()) {
@@ -343,7 +389,45 @@ public class CourseService {
     }
 
     // 거래소 간 가격 비교: 소스가 2개 이상인 활성 코스만 대상, diffRate 절대값 내림차순 상위 limit개
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<SourceComparisonItem> getSourceComparison(int limit) {
+        List<SourceComparisonItem> comparison =
+                cached(SOURCE_COMPARISON_CACHE, SimpleKey.EMPTY, this::loadSourceComparison);
+        return comparison.subList(0, Math.min(limit, comparison.size()));
+    }
+
+    @EventListener
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void evictMarketCaches(PriceDataUpdatedEvent event) {
+        MARKET_CACHES.forEach(name -> Objects.requireNonNull(cacheManager.getCache(name)).clear());
+    }
+
+    private <T> T cached(String cacheName, Object key, Supplier<T> loader) {
+        return Objects.requireNonNull(cacheManager.getCache(cacheName))
+                .get(key, () -> readOnly(loader));
+    }
+
+    private <T> T readOnly(Supplier<T> work) {
+        TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
+        readOnly.setReadOnly(true);
+        return readOnly.execute(status -> work.get());
+    }
+
+    private static boolean isCacheableList(String q, String region, Pageable pageable) {
+        return q == null
+                && region == null
+                && pageable.getPageSize() == CACHEABLE_LIST_PAGE_SIZE
+                && pageable.getPageNumber() < CACHEABLE_LIST_MAX_PAGE;
+    }
+
+    private static String normalizeListSort(String sort) {
+        return switch (sort == null ? "" : sort) {
+            case "price_asc", "price_desc", "latest" -> sort;
+            default -> "name";
+        };
+    }
+
+    private List<SourceComparisonItem> loadSourceComparison() {
         List<MembershipCourse> activeCourses = courseRepository.findAllByActiveTrue();
         if (activeCourses.isEmpty()) return List.of();
 
@@ -383,7 +467,6 @@ public class CourseService {
                 })
                 .filter(Objects::nonNull)
                 .sorted((a, b) -> Double.compare(Math.abs(b.diffRate()), Math.abs(a.diffRate())))
-                .limit(limit)
                 .toList();
     }
 
@@ -391,6 +474,13 @@ public class CourseService {
         if (latest == null || base == null || base.getPrice() == 0) return null;
         double rate = (double) (latest.getPrice() - base.getPrice()) / base.getPrice() * 100;
         return Math.round(rate * 100d) / 100d;
+    }
+
+    private static String normalizePeriod(String period) {
+        return switch (period) {
+            case "1d", "30d", "90d" -> period;
+            default -> "7d";
+        };
     }
 
     private java.time.temporal.TemporalAmount parsePeriod(String period) {

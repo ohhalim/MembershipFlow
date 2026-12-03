@@ -126,12 +126,10 @@ class CurrentPriceClockMySqlTest {
         saveAt(now.minusMinutes(1), 100_000_000L);
 
         List<Object[]> rows = courseRepository.findRankingPage(
-                baseTime, baseTime.minusDays(7), baseTime.plusDays(7), null, "GAIN", 10, 0);
-        long total = courseRepository.countRanking(
-                baseTime, baseTime.minusDays(7), baseTime.plusDays(7), null, "GAIN");
+                baseTime, baseTime.minusDays(7), baseTime.plusDays(7), null, "GAIN",
+                Integer.MAX_VALUE, 0);
 
         assertThat(rows).hasSize(1);
-        assertThat(total).isEqualTo(1);
     }
 
     private PriceHistory saveAt(LocalDateTime collectedAt) {
