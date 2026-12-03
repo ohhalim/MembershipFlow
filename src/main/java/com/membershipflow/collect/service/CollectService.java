@@ -10,6 +10,7 @@ import com.membershipflow.collect.entity.CollectRun;
 import com.membershipflow.collect.entity.CrawlSource;
 import com.membershipflow.collect.repository.CrawlSourceRepository;
 import com.membershipflow.common.monitoring.BatchHeartbeatService;
+import com.membershipflow.price.event.PriceDataUpdatedEvent;
 import com.membershipflow.watchlist.service.AlertService;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -22,6 +23,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 @Slf4j
@@ -39,6 +41,7 @@ public class CollectService {
     private final MeterRegistry meterRegistry;
     private final BatchHeartbeatService batchHeartbeatService;
     private final CollectRetryPolicy retryPolicy;
+    private final ApplicationEventPublisher eventPublisher;
 
     // 배치 하트비트 (#188): collectAll()이 끝까지 실행 완료된 시각(epoch seconds).
     // Grafana에서 이 값이 오래되면(스케줄러가 안 돌았거나 도중에 죽었으면) 알림
@@ -141,6 +144,7 @@ public class CollectService {
         }
 
         // saveCollectedPrices 반환 시점에는 저장 트랜잭션 커밋 완료
+        eventPublisher.publishEvent(new PriceDataUpdatedEvent(source.getName()));
         alertService.checkAndNotify();
         anomalyDetectionService.checkCollectDrop(source, completedRun);
         return CollectOutcome.SUCCESS;
@@ -152,7 +156,9 @@ public class CollectService {
 
         // 외부 chart API 호출 — DB 트랜잭션 밖에서 실행
         List<DongaHistoryCollector.HistoricalPrice> histories = dongaHistoryCollector.collectAll();
-        return persistenceService.saveHistory(source, histories);
+        int saved = persistenceService.saveHistory(source, histories);
+        eventPublisher.publishEvent(new PriceDataUpdatedEvent(source.getName()));
+        return saved;
     }
 
     public int collectCourseInfo() {

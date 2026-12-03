@@ -140,8 +140,7 @@ public interface MembershipCourseRepository extends JpaRepository<MembershipCour
             SELECT ranked.course_id, ranked.name, ranked.region,
                    ranked.course_type, ranked.membership_type,
                    ranked.current_price, ranked.base_price,
-                   ranked.change_rate, ranked.change_amount,
-                   COUNT(*) OVER () AS total_count
+                   ranked.change_rate, ranked.change_amount
             FROM (
                 SELECT c.id AS course_id, c.name, c.region,
                        c.course_type, c.membership_type,
@@ -231,86 +230,6 @@ public interface MembershipCourseRepository extends JpaRepository<MembershipCour
                                            int size, long offset) {
         LocalDateTime now = LocalDateTime.now();
         return findRankingPageBetween(baseTime, searchFrom, searchTo, courseType, sort, size, offset,
-                now.minus(PriceHistoryRepository.CURRENT_PRICE_WINDOW), now);
-    }
-
-    @Query(value = """
-            SELECT COUNT(*)
-            FROM (
-                SELECT c.id,
-                       ROUND((current_price.price - base.price) * 100.0 / base.price, 2) AS change_rate
-                FROM membership_course c
-                JOIN (
-                    SELECT representative.course_id, representative.price
-                    FROM (
-                        SELECT latest.course_id, latest.price, latest.collected_at, latest.id,
-                               ROW_NUMBER() OVER (
-                                   PARTITION BY latest.course_id
-                                   ORDER BY latest.price ASC, latest.collected_at DESC, latest.id DESC
-                               ) AS representative_rn
-                        FROM (
-                            SELECT ph.id, ph.course_id, ph.source_id, ph.price, ph.collected_at,
-                                   ROW_NUMBER() OVER (
-                                       PARTITION BY ph.course_id, ph.source_id
-                                       ORDER BY ph.collected_at DESC, ph.id DESC
-                                   ) AS source_rn
-                            FROM price_history ph
-                            JOIN crawl_source cs ON cs.id = ph.source_id
-                            WHERE cs.active = TRUE
-                              AND ph.collected_at BETWEEN :freshFrom
-                                                       AND :now
-                        ) latest
-                        WHERE latest.source_rn = 1
-                    ) representative
-                    WHERE representative.representative_rn = 1
-                ) current_price ON current_price.course_id = c.id
-                JOIN (
-                    SELECT representative.course_id, representative.price
-                    FROM (
-                        SELECT latest.course_id, latest.price, latest.collected_at, latest.id,
-                               ROW_NUMBER() OVER (
-                                   PARTITION BY latest.course_id
-                                   ORDER BY latest.price ASC,
-                                            ABS(TIMESTAMPDIFF(SECOND, latest.collected_at, :baseTime)),
-                                            latest.id DESC
-                               ) AS representative_rn
-                        FROM (
-                            SELECT ph.id, ph.course_id, ph.source_id, ph.price, ph.collected_at,
-                                   ROW_NUMBER() OVER (
-                                       PARTITION BY ph.course_id, ph.source_id
-                                       ORDER BY ABS(TIMESTAMPDIFF(SECOND, ph.collected_at, :baseTime)),
-                                                ph.collected_at DESC, ph.id DESC
-                                   ) AS source_rn
-                            FROM price_history ph
-                            JOIN crawl_source cs ON cs.id = ph.source_id
-                            WHERE cs.active = TRUE
-                              AND ph.collected_at BETWEEN :searchFrom AND :searchTo
-                              AND ph.collected_at <= :baseTime
-                        ) latest
-                        WHERE latest.source_rn = 1
-                    ) representative
-                    WHERE representative.representative_rn = 1
-                ) base ON base.course_id = c.id
-                WHERE c.active = true
-                  AND base.price <> 0
-                  AND (:courseType IS NULL OR c.course_type = :courseType)
-            ) ranked
-            WHERE ((:sort = 'LOSS' AND ranked.change_rate < 0)
-                OR (:sort <> 'LOSS' AND ranked.change_rate > 0))
-            """, nativeQuery = true)
-    long countRankingBetween(
-            @Param("baseTime") LocalDateTime baseTime,
-            @Param("searchFrom") LocalDateTime searchFrom,
-            @Param("searchTo") LocalDateTime searchTo,
-            @Param("courseType") String courseType,
-            @Param("sort") String sort,
-            @Param("freshFrom") LocalDateTime freshFrom,
-            @Param("now") LocalDateTime now);
-
-    default long countRanking(LocalDateTime baseTime, LocalDateTime searchFrom, LocalDateTime searchTo,
-                              String courseType, String sort) {
-        LocalDateTime now = LocalDateTime.now();
-        return countRankingBetween(baseTime, searchFrom, searchTo, courseType, sort,
                 now.minus(PriceHistoryRepository.CURRENT_PRICE_WINDOW), now);
     }
 }

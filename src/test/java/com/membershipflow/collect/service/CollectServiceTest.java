@@ -68,6 +68,7 @@ class CollectServiceTest {
     @Mock DongaHistoryCollector       dongaHistoryCollector;
     @Mock DongaInfoCollector          dongaInfoCollector;
     @Mock BatchHeartbeatService       batchHeartbeatService;
+    @Mock org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     CollectPersistenceService persistenceService;
     RecordingRetryPolicy retryPolicy;
@@ -422,6 +423,7 @@ class CollectServiceTest {
         CollectRun savedRun = runCaptor.getValue();
         assertThat(savedRun.getStatus()).isEqualTo(CollectStatus.FAIL);
         then(alertService).should(never()).checkAndNotify();
+        then(eventPublisher).should(never()).publishEvent(any());
     }
 
     @Test
@@ -438,6 +440,35 @@ class CollectServiceTest {
         // then
         assertThat(run.getStatus()).isEqualTo(CollectStatus.FAIL);
         then(alertService).should(never()).checkAndNotify();
+        then(eventPublisher).should(never()).publishEvent(any());
+    }
+
+    @Test
+    @DisplayName("출처 수집 결과 저장이 끝나면 가격 갱신 이벤트를 발행한다")
+    void collectOne_saved_publishesPriceDataUpdatedEvent() {
+        given(collector.collect()).willReturn(List.of());
+        given(collectRunRepository.save(any())).willReturn(run);
+
+        collectService.collectOne(source, collector);
+
+        then(eventPublisher).should().publishEvent(
+                new com.membershipflow.price.event.PriceDataUpdatedEvent("동부회원권"));
+    }
+
+    @Test
+    @DisplayName("동아 과거 시세 저장이 끝나면 가격 갱신 이벤트를 발행한다")
+    void collectHistory_saved_publishesPriceDataUpdatedEvent() {
+        CrawlSource donga = CrawlSource.builder()
+                .name("동아골프").baseUrl("https://www.dongagolf.co.kr")
+                .crawlType(CrawlType.JSOUP).active(true)
+                .build();
+        given(crawlSourceRepository.findByName("동아골프")).willReturn(Optional.of(donga));
+        given(dongaHistoryCollector.collectAll()).willReturn(List.of());
+
+        collectService.collectHistory();
+
+        then(eventPublisher).should().publishEvent(
+                new com.membershipflow.price.event.PriceDataUpdatedEvent("동아골프"));
     }
 
     @Test
@@ -733,7 +764,8 @@ class CollectServiceTest {
                 persistenceService,
                 registry,
                 batchHeartbeatService,
-                policy);
+                policy,
+                eventPublisher);
     }
 
     private static CollectException dnsFailure() {

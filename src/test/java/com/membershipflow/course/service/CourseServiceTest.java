@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -48,6 +49,9 @@ class CourseServiceTest {
     @Mock MembershipCourseRepository courseRepository;
     @Mock CourseInfoRepository courseInfoRepository;
     @Mock PriceService priceService;
+    @Mock org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Spy org.springframework.cache.CacheManager cacheManager =
+            new org.springframework.cache.support.NoOpCacheManager();
 
     @InjectMocks CourseService courseService;
 
@@ -337,16 +341,12 @@ class CourseServiceTest {
     }
 
     @Test
-    @DisplayName("랭킹은 DB에서 정렬·페이지 처리된 행을 응답으로 변환한다")
-    void getRanking_usesDatabasePagination() {
+    @DisplayName("랭킹은 전체 순위를 한 번 조회해 요청한 페이지만큼 잘라 반환한다")
+    void getRanking_slicesFullRanking() {
         given(courseRepository.findRankingPage(
                 any(), any(), any(), org.mockito.ArgumentMatchers.isNull(),
-                eq("GAIN"), eq(2), eq(0L)))
-                .willReturn(List.<Object[]>of(
-                        new Object[]{1L, "88", "경기", "GOLF", "REGULAR",
-                                450_000_000L, 400_000_000L, new BigDecimal("12.50"), 50_000_000L, 3L},
-                        new Object[]{2L, "남서울", "경기", "GOLF", "REGULAR",
-                                210_000_000L, 200_000_000L, new BigDecimal("5.00"), 10_000_000L, 3L}));
+                eq("GAIN"), eq(Integer.MAX_VALUE), eq(0L)))
+                .willReturn(threeGainRows());
 
         RankingPageResponse result = courseService.getRanking("7D", "GAIN", null, 0, 2);
 
@@ -356,18 +356,15 @@ class CourseServiceTest {
         assertThat(result.totalElements()).isEqualTo(3);
         assertThat(result.hasNext()).isTrue();
         then(courseRepository).should(never()).findAllByActiveTrue();
-        then(courseRepository).should(never()).countRanking(any(), any(), any(), any(), any());
         then(priceService).shouldHaveNoInteractions();
     }
 
     @Test
-    @DisplayName("두 번째 랭킹 페이지의 순위는 DB offset 다음 번호부터 시작한다")
+    @DisplayName("두 번째 랭킹 페이지의 순위는 앞 페이지 다음 번호부터 시작한다")
     void getRanking_secondPage_assignsOffsetRank() {
         given(courseRepository.findRankingPage(
-                any(), any(), any(), eq("GOLF"), eq("LOSS"), eq(2), eq(2L)))
-                .willReturn(List.<Object[]>of(
-                        new Object[]{3L, "가평", "경기", "GOLF", "REGULAR",
-                                180_000_000L, 200_000_000L, new BigDecimal("-10.00"), -20_000_000L, 3L}));
+                any(), any(), any(), eq("GOLF"), eq("LOSS"), eq(Integer.MAX_VALUE), eq(0L)))
+                .willReturn(threeGainRows());
 
         RankingPageResponse result = courseService.getRanking("1M", "LOSS", CourseType.GOLF, 1, 2);
 
@@ -378,11 +375,11 @@ class CourseServiceTest {
     }
 
     @Test
-    @DisplayName("첫 랭킹 페이지가 비어 있으면 개수 쿼리 없이 전체 개수 0을 반환한다")
-    void getRanking_emptyFirstPage_returnsZeroWithoutCountQuery() {
+    @DisplayName("랭킹 대상이 없으면 빈 페이지와 전체 개수 0을 반환한다")
+    void getRanking_noRows_returnsEmptyPage() {
         given(courseRepository.findRankingPage(
                 any(), any(), any(), org.mockito.ArgumentMatchers.isNull(),
-                eq("GAIN"), eq(20), eq(0L)))
+                eq("GAIN"), eq(Integer.MAX_VALUE), eq(0L)))
                 .willReturn(List.of());
 
         RankingPageResponse result = courseService.getRanking("7d", "GAIN", null, 0, 20);
@@ -390,25 +387,31 @@ class CourseServiceTest {
         assertThat(result.content()).isEmpty();
         assertThat(result.totalElements()).isZero();
         assertThat(result.hasNext()).isFalse();
-        then(courseRepository).should(never()).countRanking(any(), any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("범위를 넘은 랭킹 페이지는 개수 쿼리로 전체 개수를 채운다")
-    void getRanking_pageBeyondRange_usesCountQuery() {
+    @DisplayName("범위를 넘은 랭킹 페이지는 비어 있고 전체 개수는 유지한다")
+    void getRanking_pageBeyondRange_keepsTotal() {
         given(courseRepository.findRankingPage(
                 any(), any(), any(), org.mockito.ArgumentMatchers.isNull(),
-                eq("GAIN"), eq(20), eq(19_980L)))
-                .willReturn(List.of());
-        given(courseRepository.countRanking(
-                any(), any(), any(), org.mockito.ArgumentMatchers.isNull(), eq("GAIN")))
-                .willReturn(22L);
+                eq("GAIN"), eq(Integer.MAX_VALUE), eq(0L)))
+                .willReturn(threeGainRows());
 
         RankingPageResponse result = courseService.getRanking("7d", "GAIN", null, 999, 20);
 
         assertThat(result.content()).isEmpty();
-        assertThat(result.totalElements()).isEqualTo(22);
+        assertThat(result.totalElements()).isEqualTo(3);
         assertThat(result.hasNext()).isFalse();
+    }
+
+    private static List<Object[]> threeGainRows() {
+        return List.of(
+                new Object[]{1L, "88", "경기", "GOLF", "REGULAR",
+                        450_000_000L, 400_000_000L, new BigDecimal("12.50"), 50_000_000L},
+                new Object[]{2L, "남서울", "경기", "GOLF", "REGULAR",
+                        210_000_000L, 200_000_000L, new BigDecimal("5.00"), 10_000_000L},
+                new Object[]{3L, "가평", "경기", "GOLF", "REGULAR",
+                        180_000_000L, 200_000_000L, new BigDecimal("-10.00"), -20_000_000L});
     }
 
     @Test
