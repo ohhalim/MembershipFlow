@@ -344,12 +344,9 @@ class CourseServiceTest {
                 eq("GAIN"), eq(2), eq(0L)))
                 .willReturn(List.<Object[]>of(
                         new Object[]{1L, "88", "경기", "GOLF", "REGULAR",
-                                450_000_000L, 400_000_000L, new BigDecimal("12.50"), 50_000_000L},
+                                450_000_000L, 400_000_000L, new BigDecimal("12.50"), 50_000_000L, 3L},
                         new Object[]{2L, "남서울", "경기", "GOLF", "REGULAR",
-                                210_000_000L, 200_000_000L, new BigDecimal("5.00"), 10_000_000L}));
-        given(courseRepository.countRanking(
-                any(), any(), any(), org.mockito.ArgumentMatchers.isNull(), eq("GAIN")))
-                .willReturn(3L);
+                                210_000_000L, 200_000_000L, new BigDecimal("5.00"), 10_000_000L, 3L}));
 
         RankingPageResponse result = courseService.getRanking("7D", "GAIN", null, 0, 2);
 
@@ -359,6 +356,7 @@ class CourseServiceTest {
         assertThat(result.totalElements()).isEqualTo(3);
         assertThat(result.hasNext()).isTrue();
         then(courseRepository).should(never()).findAllByActiveTrue();
+        then(courseRepository).should(never()).countRanking(any(), any(), any(), any(), any());
         then(priceService).shouldHaveNoInteractions();
     }
 
@@ -369,15 +367,47 @@ class CourseServiceTest {
                 any(), any(), any(), eq("GOLF"), eq("LOSS"), eq(2), eq(2L)))
                 .willReturn(List.<Object[]>of(
                         new Object[]{3L, "가평", "경기", "GOLF", "REGULAR",
-                                180_000_000L, 200_000_000L, new BigDecimal("-10.00"), -20_000_000L}));
-        given(courseRepository.countRanking(
-                any(), any(), any(), eq("GOLF"), eq("LOSS")))
-                .willReturn(3L);
+                                180_000_000L, 200_000_000L, new BigDecimal("-10.00"), -20_000_000L, 3L}));
 
         RankingPageResponse result = courseService.getRanking("1M", "LOSS", CourseType.GOLF, 1, 2);
 
         assertThat(result.content()).singleElement()
                 .satisfies(item -> assertThat(item.rank()).isEqualTo(3));
+        assertThat(result.totalElements()).isEqualTo(3);
+        assertThat(result.hasNext()).isFalse();
+    }
+
+    @Test
+    @DisplayName("첫 랭킹 페이지가 비어 있으면 개수 쿼리 없이 전체 개수 0을 반환한다")
+    void getRanking_emptyFirstPage_returnsZeroWithoutCountQuery() {
+        given(courseRepository.findRankingPage(
+                any(), any(), any(), org.mockito.ArgumentMatchers.isNull(),
+                eq("GAIN"), eq(20), eq(0L)))
+                .willReturn(List.of());
+
+        RankingPageResponse result = courseService.getRanking("7d", "GAIN", null, 0, 20);
+
+        assertThat(result.content()).isEmpty();
+        assertThat(result.totalElements()).isZero();
+        assertThat(result.hasNext()).isFalse();
+        then(courseRepository).should(never()).countRanking(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("범위를 넘은 랭킹 페이지는 개수 쿼리로 전체 개수를 채운다")
+    void getRanking_pageBeyondRange_usesCountQuery() {
+        given(courseRepository.findRankingPage(
+                any(), any(), any(), org.mockito.ArgumentMatchers.isNull(),
+                eq("GAIN"), eq(20), eq(19_980L)))
+                .willReturn(List.of());
+        given(courseRepository.countRanking(
+                any(), any(), any(), org.mockito.ArgumentMatchers.isNull(), eq("GAIN")))
+                .willReturn(22L);
+
+        RankingPageResponse result = courseService.getRanking("7d", "GAIN", null, 999, 20);
+
+        assertThat(result.content()).isEmpty();
+        assertThat(result.totalElements()).isEqualTo(22);
         assertThat(result.hasNext()).isFalse();
     }
 
@@ -486,6 +516,30 @@ class CourseServiceTest {
         // then — 소스 1개인 외톨이는 제외, 최대 스프레드는 88 코스의 6.98%
         assertThat(summary.comparedCourses()).isEqualTo(2);
         assertThat(summary.maxSpreadRate()).isEqualTo(6.98);
+    }
+
+    @Test
+    @DisplayName("getSummary는 출처별 최신가 중 최저가를 현재가로 써서 1일 기준가와 비교해 상승·하락 종목을 센다")
+    void getSummary_countsRisersAndFallersFromLowestSourcePrice() {
+        MembershipCourse course88 = buildCourse(1L, "88", "경기");
+        MembershipCourse courseSmall = buildCourse(3L, "Small", "서울");
+        MembershipCourse flat = buildCourse(4L, "보합", "충청");
+        given(courseRepository.findAllByActiveTrue()).willReturn(List.of(course88, courseSmall, flat));
+        given(priceService.getLatestPerSourceRows(anyList())).willReturn(List.of(
+                new Object[]{1L, "동아골프", 450_000_000L},
+                new Object[]{1L, "시세닷컴", 430_000_000L},
+                new Object[]{3L, "동부회원권", 200_000_000L},
+                new Object[]{3L, "시세닷컴", 210_000_000L},
+                new Object[]{4L, "동아골프", 100_000_000L}));
+        given(priceService.getBasePriceBatch(anyList(), any())).willReturn(Map.of(
+                1L, PriceHistory.builder().price(420_000_000L).build(),
+                3L, PriceHistory.builder().price(205_000_000L).build(),
+                4L, PriceHistory.builder().price(100_000_000L).build()));
+
+        MarketSummaryResponse summary = courseService.getSummary();
+
+        assertThat(summary.risers()).isEqualTo(1);
+        assertThat(summary.fallers()).isEqualTo(1);
     }
 
     @Test

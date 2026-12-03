@@ -140,7 +140,8 @@ public interface MembershipCourseRepository extends JpaRepository<MembershipCour
             SELECT ranked.course_id, ranked.name, ranked.region,
                    ranked.course_type, ranked.membership_type,
                    ranked.current_price, ranked.base_price,
-                   ranked.change_rate, ranked.change_amount
+                   ranked.change_rate, ranked.change_amount,
+                   COUNT(*) OVER () AS total_count
             FROM (
                 SELECT c.id AS course_id, c.name, c.region,
                        c.course_type, c.membership_type,
