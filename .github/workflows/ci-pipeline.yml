@@ -24,6 +24,9 @@ jobs:
       - name: Backend health gate 테스트
         run: bash .github/scripts/wait-for-backend-health-test.sh
 
+      - name: DB 백업 스크립트 테스트
+        run: bash .github/scripts/db-backup-test.sh
+
       - name: Telemetry agent 배포 설정 검증
         env:
           LOKI_REMOTE_WRITE_URL: http://observability:3100/loki/api/v1/push
