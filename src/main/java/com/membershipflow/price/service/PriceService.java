@@ -116,12 +116,6 @@ public class PriceService {
                 .collect(Collectors.toMap(ph -> ph.getCourse().getId(), ph -> ph));
     }
 
-    // 랭킹용 현재가/기준가 배치
-    public Map<Long, PriceHistory> getCurrentPriceBatch(List<Long> courseIds) {
-        return priceHistoryRepository.findCurrentPriceForRanking(courseIds).stream()
-                .collect(Collectors.toMap(ph -> ph.getCourse().getId(), ph -> ph));
-    }
-
     // (courseId, sourceName, price) 행 목록 — 목록 거래소별 가격 표시용
     public List<Object[]> getLatestPerSourceRows(List<Long> courseIds) {
         return priceHistoryRepository.findLatestPerSourceByCourseIds(courseIds);

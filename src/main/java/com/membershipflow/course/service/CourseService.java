@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -272,8 +273,15 @@ public class CourseService {
 
         List<Object[]> rows = courseRepository.findRankingPage(
                 baseTime, searchFrom, searchTo, courseTypeName, normalizedSort, size, offset);
-        long totalElements = courseRepository.countRanking(
-                baseTime, searchFrom, searchTo, courseTypeName, normalizedSort);
+        long totalElements;
+        if (!rows.isEmpty()) {
+            totalElements = ((Number) rows.get(0)[9]).longValue();
+        } else if (offset == 0) {
+            totalElements = 0;
+        } else {
+            totalElements = courseRepository.countRanking(
+                    baseTime, searchFrom, searchTo, courseTypeName, normalizedSort);
+        }
 
         List<RankingItemResponse> content = java.util.stream.IntStream.range(0, rows.size())
                 .mapToObj(index -> toRankingItem(rows.get(index), offset + index + 1))
@@ -305,28 +313,26 @@ public class CourseService {
                 java.time.LocalDate.now().atStartOfDay());
 
         List<Long> ids = all.stream().map(MembershipCourse::getId).toList();
-        Map<Long, PriceHistory> currentMap = priceService.getCurrentPriceBatch(ids);
-        Map<Long, PriceHistory> baseMap    = priceService.getBasePriceBatch(ids, LocalDateTime.now().minusDays(1));
-
-        int risers = 0, fallers = 0;
-        for (Long id : ids) {
-            PriceHistory current = currentMap.get(id);
-            PriceHistory base    = baseMap.get(id);
-            if (current == null || base == null || base.getPrice() == 0) continue;
-            long diff = current.getPrice() - base.getPrice();
-            if (diff > 0) risers++;
-            else if (diff < 0) fallers++;
-        }
-
-        // 거래소 스프레드: 소스 2개 이상인 활성 종목 수 + 최대 가격차율(%)
-        // getSourceComparison과 동일하게 코스별 소스별 가격을 그룹핑해 재사용
         Map<Long, List<Long>> pricesByCourse = priceService.getLatestPerSourceRows(ids).stream()
                 .collect(Collectors.groupingBy(
                         row -> ((Number) row[0]).longValue(),
                         Collectors.mapping(
                                 row -> ((Number) row[2]).longValue(),
                                 Collectors.toList())));
+        Map<Long, PriceHistory> baseMap    = priceService.getBasePriceBatch(ids, LocalDateTime.now().minusDays(1));
 
+        int risers = 0, fallers = 0;
+        for (Long id : ids) {
+            List<Long> currentPrices = pricesByCourse.get(id);
+            PriceHistory base    = baseMap.get(id);
+            if (currentPrices == null || base == null || base.getPrice() == 0) continue;
+            long diff = Collections.min(currentPrices) - base.getPrice();
+            if (diff > 0) risers++;
+            else if (diff < 0) fallers++;
+        }
+
+        // 거래소 스프레드: 소스 2개 이상인 활성 종목 수 + 최대 가격차율(%)
+        // getSourceComparison과 동일하게 코스별 소스별 가격을 그룹핑해 재사용
         int comparedCourses = 0;
         double maxSpreadRate = 0.0;
         for (List<Long> prices : pricesByCourse.values()) {

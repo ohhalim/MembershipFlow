@@ -132,6 +132,7 @@ class CurrentPriceClockMySqlTest {
 
         assertThat(rows).hasSize(1);
         assertThat(total).isEqualTo(1);
+        assertThat(((Number) rows.get(0)[9]).longValue()).isEqualTo(total);
     }
 
     private PriceHistory saveAt(LocalDateTime collectedAt) {

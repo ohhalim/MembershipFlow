@@ -208,11 +208,6 @@ public interface PriceHistoryRepository extends JpaRepository<PriceHistory, Long
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to);
 
-    // 랭킹용 현재가 — 목록/상세와 동일한 대표 행을 사용한다.
-    default List<PriceHistory> findCurrentPriceForRanking(List<Long> courseIds) {
-        return findLatestByCourseIds(courseIds);
-    }
-
     // 여러 종목의 (종목, 소스)별 최신가 배치 조회 — 목록 거래소별 가격 표시용
     @Query(value = """
             SELECT ph.course_id, cs.name, ph.price, ph.collected_at
