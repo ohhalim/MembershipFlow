@@ -1,0 +1,12 @@
+mf-readload-backend-1 2.48% 384.2MiB / 1GiB
+mf-readload-mysql-1 0.89% 525.6MiB / 700MiB
+mf-readload-backend-1 0.21% 384.8MiB / 1GiB
+mf-readload-mysql-1 0.56% 525.7MiB / 700MiB
+mf-readload-backend-1 0.22% 384.9MiB / 1GiB
+mf-readload-mysql-1 9.83% 532.3MiB / 700MiB
+mf-readload-backend-1 0.31% 385.8MiB / 1GiB
+mf-readload-mysql-1 0.83% 525.8MiB / 700MiB
+mf-readload-backend-1 6.02% 386.6MiB / 1GiB
+mf-readload-mysql-1 1.79% 526MiB / 700MiB
+mf-readload-backend-1 0.35% 386MiB / 1GiB
+mf-readload-mysql-1 0.63% 525.4MiB / 700MiB

@@ -36,8 +36,16 @@ python3 analyze.py results/before 1 10 25 50a 50b 50c 100
 ./golden.sh golden-before
 ```
 
+응답이 수십 ms 수준이면 호스트 포트 전달 계층의 지연(약 1초)과 연결 재설정이 결과를 좌우한다. 이때는 k6를 같은 Docker 네트워크에서 실행한다.
+
+```bash
+docker run --rm --network mf-readload_default --cpuset-cpus 4-9 \
+  -v "$PWD:/scripts" -w /scripts grafana/k6:latest run -q \
+  -e BASE=http://backend:8081 -e VUS=50 -e DURATION=60s -e OUT=results/net/step-50a /scripts/home-browse.js
+```
+
 ## 해석할 때
 
 - 요청 1건 기준으로 이 환경은 운영(t3.small)보다 2~2.5배 빠르다. CPU 할당량(`docker update --cpus`)을 줄여도 요청 1건 속도는 거의 변하지 않아 맞추지 않았다
 - 그래서 이 환경의 수치는 같은 조건의 변경 전후 비교에만 쓰고, 운영 절대치는 배포 후 운영 지표로 확인한다
-- k6와 Docker가 같은 맥에서 돈다. 동시 50명 이상에서 드물게 생기는 `connection reset by peer`는 Docker 포트 전달 계층의 거절이다
+- k6와 Docker가 같은 맥에서 돈다. 호스트 k6에서 동시 50명 이상일 때 생기는 약 1초 꼬리와 `connection reset by peer`는 Docker 포트 전달 계층에서 생긴다(서버 측 최대 응답 시간과 Docker 내부 측정으로 확인, #494 증거 문서)
