@@ -1,0 +1,16 @@
+top-level files changed: 47 of 59
+   ['list-courseType_GOLF_membershipType_WEEKDAY_sort_latest_page_0_size_20.json', 'list-courseType_GOLF_sort_latest_page_0_size_10.json', 'list.json', 'summary.json']
+1d GAIN: before=3 after=2 after_matches_rule=True changed=1 composition_changed=1 unexplained=[]
+1d LOSS: before=15 after=15 after_matches_rule=True changed=0 composition_changed=0 unexplained=[]
+7d GAIN: before=22 after=21 after_matches_rule=True changed=1 composition_changed=1 unexplained=[]
+7d LOSS: before=122 after=122 after_matches_rule=True changed=2 composition_changed=2 unexplained=[]
+30d GAIN: before=37 after=35 after_matches_rule=True changed=2 composition_changed=2 unexplained=[]
+30d LOSS: before=242 after=242 after_matches_rule=True changed=2 composition_changed=2 unexplained=[]
+90d GAIN: before=54 after=36 after_matches_rule=True changed=19 composition_changed=19 unexplained=[]
+90d LOSS: before=297 after=302 after_matches_rule=True changed=27 composition_changed=27 unexplained=[]
+detail: changed 3 fields {'changeRate'} after_mismatch_vs_rule [] 0
+  reasons Counter({'composition': 3})
+  unexplained []
+summary before {'comparedCourses': 193, 'fallers': 15, 'maxSpreadRate': 73.33, 'risers': 3, 'updatedToday': 555} 
+        after  {'comparedCourses': 193, 'fallers': 15, 'maxSpreadRate': 73.33, 'risers': 2, 'updatedToday': 555}
+ALL_RANKINGS_MATCH_RULE True

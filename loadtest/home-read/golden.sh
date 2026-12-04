@@ -11,4 +11,8 @@ done
 curl -s -G "$B" --data-urlencode "q=레이크" --data-urlencode "courseType=GOLF" --data-urlencode "sort=latest" --data-urlencode "page=0" --data-urlencode "size=20" | python3 -m json.tool --sort-keys > "$OUT/list-keyword.json"
 for p in 1d 7d 30d 90d; do for s in GAIN LOSS; do pg=0; while :; do f="$OUT/ranking-$p-$s-$pg.json"; curl -s "$B/ranking?period=$p&sort=$s&page=$pg&size=20" | python3 -m json.tool --sort-keys > "$f"; hn=$(python3 -c "import json;print(json.load(open('$f')).get('hasNext'))"); [ "$hn" = "True" ] || break; pg=$((pg+1)); [ $pg -gt 30 ] && break; done; done; done
 curl -s "$B/ranking?period=7d&sort=GAIN&page=999&size=20" | python3 -m json.tool --sort-keys > "$OUT/ranking-7d-GAIN-999.json"
+mkdir -p "$OUT/detail"
+for id in $(tr ',' ' ' < "$(dirname "$0")/ids.txt"); do
+  curl -s "$B/$id" | python3 -m json.tool --sort-keys > "$OUT/detail/$id.json"
+done
 ls "$OUT" | wc -l
