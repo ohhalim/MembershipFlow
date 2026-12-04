@@ -1,0 +1,24 @@
+### list http=0.003422s
+  DB total 0.0ms
+### summary http=0.002560s
+  DB total 0.0ms
+### ranking_gain http=0.002870s
+  DB total 0.0ms
+### source_comparison http=0.002826s
+  DB total 0.0ms
+### detail http=0.010209s
+       0.2ms examined=1       sent=1     select mc1_0.id,mc1_0.active,mc1_0.course_type,mc1_0.created_at,mc1_0.holes,mc1_0.latest_p
+       0.4ms examined=5       sent=5     SELECT ph.id, ph.course_id, ph.source_id, ph.price, ph.collected_at, ph.collect_run_id FRO
+       0.1ms examined=1       sent=1     select cs1_0.id,cs1_0.active,cs1_0.allow_new_courses,cs1_0.base_url,cs1_0.crawl_type,cs1_0
+       0.1ms examined=0       sent=0     select csm1_0.id,csm1_0.course_id,csm1_0.source_id,csm1_0.source_key from course_source_ma
+       0.1ms examined=1       sent=1     select cs1_0.id,cs1_0.active,cs1_0.allow_new_courses,cs1_0.base_url,cs1_0.crawl_type,cs1_0
+       0.1ms examined=1       sent=1     select csm1_0.id,csm1_0.course_id,csm1_0.source_id,csm1_0.source_key from course_source_ma
+       0.1ms examined=1       sent=1     select cs1_0.id,cs1_0.active,cs1_0.allow_new_courses,cs1_0.base_url,cs1_0.crawl_type,cs1_0
+       0.1ms examined=0       sent=0     select csm1_0.id,csm1_0.course_id,csm1_0.source_id,csm1_0.source_key from course_source_ma
+       0.1ms examined=1       sent=1     select cs1_0.id,cs1_0.active,cs1_0.allow_new_courses,cs1_0.base_url,cs1_0.crawl_type,cs1_0
+       0.1ms examined=0       sent=0     select csm1_0.id,csm1_0.course_id,csm1_0.source_id,csm1_0.source_key from course_source_ma
+       0.1ms examined=1       sent=1     select cs1_0.id,cs1_0.active,cs1_0.allow_new_courses,cs1_0.base_url,cs1_0.crawl_type,cs1_0
+       0.1ms examined=0       sent=0     select csm1_0.id,csm1_0.course_id,csm1_0.source_id,csm1_0.source_key from course_source_ma
+       0.6ms examined=15      sent=1     SELECT cur.course_id, MIN(cur.price) AS current_price, MIN(bas.price) AS base_price, ROUND
+       0.1ms examined=0       sent=0     select ci1_0.id,ci1_0.address,ci1_0.caddie_fee,ci1_0.cart_fee,ci1_0.course_id,ci1_0.course
+  DB total 2.3ms

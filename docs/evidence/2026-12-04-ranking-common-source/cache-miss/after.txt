@@ -1,0 +1,21 @@
+run 1
+summary      http=0.325539s db_ms=209.9 statements=4
+ranking_1d   http=0.185424s db_ms=134.6 statements=2
+ranking_7d   http=0.170576s db_ms=138.4 statements=2
+ranking_30d  http=0.199321s db_ms=165.2 statements=2
+ranking_90d  http=0.269837s db_ms=247 statements=2
+list         http=0.126580s db_ms=77.4 statements=4
+run 2
+summary      http=0.345667s db_ms=210.5 statements=4
+ranking_1d   http=0.189442s db_ms=131.6 statements=2
+ranking_7d   http=0.169359s db_ms=139.4 statements=2
+ranking_30d  http=0.197833s db_ms=170 statements=2
+ranking_90d  http=0.298485s db_ms=261.5 statements=2
+list         http=0.114126s db_ms=78.3 statements=4
+run 3
+summary      http=0.388208s db_ms=228.1 statements=4
+ranking_1d   http=0.213173s db_ms=142.1 statements=2
+ranking_7d   http=0.174576s db_ms=140.7 statements=2
+ranking_30d  http=0.195372s db_ms=166.3 statements=2
+ranking_90d  http=0.274199s db_ms=250.2 statements=2
+list         http=0.106504s db_ms=73.9 statements=4
