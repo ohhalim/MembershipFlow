@@ -2,7 +2,9 @@ package com.membershipflow.collect.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -10,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import com.membershipflow.collect.collector.CollectedPrice;
 import com.membershipflow.collect.entity.CollectRun;
 import com.membershipflow.collect.entity.CourseAlias;
+import com.membershipflow.collect.entity.CourseSourceMapping;
 import com.membershipflow.collect.entity.CrawlSource;
 import com.membershipflow.collect.entity.CrawlType;
 import com.membershipflow.collect.repository.CollectRunRepository;
@@ -165,6 +168,71 @@ class CollectPersistenceServiceTest {
         verify(priceHistoryRepository, never()).findLatestPerSourceByCourseIds(anyList());
     }
 
+    @Test
+    @DisplayName("링크 코드 매칭을 켠 출처는 링크 코드에 연결된 활성 코스 하나에 이름과 무관하게 저장한다")
+    void sourceKeyMatch_usesMappedCourse() {
+        CrawlSource ace = keyMatchingSource();
+        given(courseAliasRepository.findAll()).willReturn(List.of());
+        MembershipCourse lexfield = course(352L, "렉스필드63000", MembershipType.REGULAR);
+        given(courseSourceMappingRepository.findActiveCourseMappingsBySource(ace))
+                .willReturn(List.of(mapping(lexfield, ace, "e73:e73_p01")));
+
+        service.saveCollectedPrices(ace, run, List.of(
+                keyedPrice(ace, "렉스필드", "e73:e73_p01", 1_120_000_000L)));
+
+        assertThat(savedHistories()).extracting(h -> h.getCourse().getId()).containsExactly(352L);
+        verify(membershipCourseRepository, never())
+                .findByNameAndCourseTypeAndMembershipType(anyString(), any(), any());
+    }
+
+    @Test
+    @DisplayName("같은 링크 코드에 활성 코스가 여럿이면 이름으로 코스를 찾는다")
+    void sourceKeyShared_fallsBackToName() {
+        CrawlSource ace = keyMatchingSource();
+        given(courseAliasRepository.findAll()).willReturn(List.of());
+        MembershipCourse busan = course(165L, "부산", MembershipType.FEMALE);
+        MembershipCourse duplicate = course(541L, "부산여자회원권", MembershipType.REGULAR);
+        given(courseSourceMappingRepository.findActiveCourseMappingsBySource(ace)).willReturn(List.of(
+                mapping(busan, ace, "b01:b01_p02"),
+                mapping(duplicate, ace, "b01:b01_p02")));
+        given(membershipCourseRepository.findByNameAndCourseTypeAndMembershipType(
+                "부산", CourseType.GOLF, MembershipType.FEMALE)).willReturn(Optional.of(busan));
+
+        service.saveCollectedPrices(ace, run, List.of(
+                keyedPrice(ace, "부산 여자", "b01:b01_p02", 410_000_000L)));
+
+        assertThat(savedHistories()).extracting(h -> h.getCourse().getId()).containsExactly(165L);
+    }
+
+    @Test
+    @DisplayName("링크 코드 매칭을 켜지 않은 출처는 링크 코드로 코스를 찾지 않는다")
+    void sourceKeyMatchDisabled_skipsMappingLookup() {
+        given(courseAliasRepository.findAll()).willReturn(List.of());
+
+        service.saveCollectedPrices(source, run, List.of());
+
+        verify(courseSourceMappingRepository, never()).findActiveCourseMappingsBySource(any());
+    }
+
+    @Test
+    @DisplayName("원본 이름에 별칭이 없으면 정규화한 이름으로 별칭을 찾고 구분은 정규화 결과를 쓴다")
+    void aliasByNormalizedName_keepsExtractedType() {
+        given(courseAliasRepository.findAll()).willReturn(List.of(
+                CourseAlias.builder().aliasName("중부").canonicalName("더시에나서울").build()));
+        MembershipCourse siena = course(123L, "더시에나서울", MembershipType.REGULAR);
+        MembershipCourse sienaFemale = course(900L, "더시에나서울", MembershipType.FEMALE);
+        given(membershipCourseRepository.findByNameAndCourseTypeAndMembershipType(
+                "더시에나서울", CourseType.GOLF, MembershipType.REGULAR)).willReturn(Optional.of(siena));
+        given(membershipCourseRepository.findByNameAndCourseTypeAndMembershipType(
+                "더시에나서울", CourseType.GOLF, MembershipType.FEMALE)).willReturn(Optional.of(sienaFemale));
+
+        service.saveCollectedPrices(source, run, List.of(
+                price("중부 CC", null, MembershipType.REGULAR, 159_000_000L),
+                price("중부 여자", null, null, 120_000_000L)));
+
+        assertThat(savedHistories()).extracting(h -> h.getCourse().getId()).containsExactly(123L, 900L);
+    }
+
     private List<PriceHistory> savedHistories() {
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<PriceHistory>> captor = ArgumentCaptor.forClass(List.class);
@@ -184,6 +252,26 @@ class CollectPersistenceServiceTest {
 
     private CollectedPrice price(String name, String product, MembershipType type, long price) {
         return new CollectedPrice(name, null, CourseType.GOLF, type, 36, price, source.getName(), null, product);
+    }
+
+    private static CrawlSource keyMatchingSource() {
+        CrawlSource ace = CrawlSource.builder()
+                .name("에이스회원권")
+                .baseUrl("https://www.acegolf.com")
+                .crawlType(CrawlType.JSOUP)
+                .active(true)
+                .matchBySourceKey(true)
+                .build();
+        ReflectionTestUtils.setField(ace, "id", 4L);
+        return ace;
+    }
+
+    private static CourseSourceMapping mapping(MembershipCourse course, CrawlSource crawlSource, String key) {
+        return CourseSourceMapping.builder().course(course).source(crawlSource).sourceKey(key).build();
+    }
+
+    private static CollectedPrice keyedPrice(CrawlSource crawlSource, String name, String key, long price) {
+        return new CollectedPrice(name, null, CourseType.GOLF, null, null, price, crawlSource.getName(), key);
     }
 
     private static Object[] row(Long courseId, String sourceName, long price) {

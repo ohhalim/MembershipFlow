@@ -41,6 +41,7 @@ public class AceGolfCollector implements PriceCollector {
     private static final String ROW_SELECTOR = "table.list tbody tr";
     // td.cc 내부 <a href="golf_detail_info.php?code=e20&m_id=e20_p01"> 에서 code/m_id 추출 (#144)
     private static final Pattern DETAIL_LINK = Pattern.compile("code=([^&\"]+)&m_id=([^&\"]+)");
+    private static final Pattern MEMBERSHIP_SUFFIX = Pattern.compile("\\s*회원권$");
 
     @Override
     public String sourceName() {
@@ -72,7 +73,7 @@ public class AceGolfCollector implements PriceCollector {
             Elements tds = row.select("td");
             if (tds.size() < 2) continue;
 
-            String courseName = tds.get(0).text().trim();
+            String courseName = stripMembershipSuffix(tds.get(0).text().trim());
             if (courseName.isBlank()) continue;
 
             String priceText = tds.get(1).text().trim();
@@ -99,6 +100,11 @@ public class AceGolfCollector implements PriceCollector {
 
         log.info("[{}] 파싱 완료: {}건", SOURCE_NAME, result.size());
         return result;
+    }
+
+    private String stripMembershipSuffix(String name) {
+        String stripped = MEMBERSHIP_SUFFIX.matcher(name).replaceFirst("");
+        return stripped.isBlank() ? name : stripped;
     }
 
     // "45,000" (만원) → 450,000,000 (원)
