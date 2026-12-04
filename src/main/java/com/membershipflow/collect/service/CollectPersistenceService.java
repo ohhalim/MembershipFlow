@@ -71,16 +71,23 @@ public class CollectPersistenceService {
         int failCount = 0;
         int skippedCount = 0;
         int excludedCount = 0;
+        int sourceKeyMatchedCount = 0;
         List<PriceHistory> toSave = new ArrayList<>();
         Map<String, CourseAlias> aliases = loadAliases();
+        Map<String, MembershipCourse> coursesBySourceKey = loadCoursesBySourceKey(source);
 
         List<MatchedPrice> matched = new ArrayList<>();
         for (CollectedPrice cp : prices) {
             try {
-                MembershipCourse course = findOrRegisterCourse(
-                        cp.courseName(), cp.productName(), cp.region(), cp.courseType(),
-                        cp.membershipType(), cp.holes(), aliases,
-                        source.isAllowNewCourses());
+                MembershipCourse course = cp.sourceKey() == null ? null : coursesBySourceKey.get(cp.sourceKey());
+                if (course != null) {
+                    sourceKeyMatchedCount++;
+                } else {
+                    course = findOrRegisterCourse(
+                            cp.courseName(), cp.productName(), cp.region(), cp.courseType(),
+                            cp.membershipType(), cp.holes(), aliases,
+                            source.isAllowNewCourses());
+                }
                 if (course == null) {
                     skippedCount++;
                     continue;
@@ -132,9 +139,22 @@ public class CollectPersistenceService {
         run.complete(successCount, failCount);
         CollectRun savedRun = collectRunRepository.save(run);
 
-        log.info("[{}] 저장 완료: 성공={}, 실패={}, 미매칭 건너뜀={}, 이상치 제외={}",
-                source.getName(), successCount, failCount, skippedCount, excludedCount);
+        log.info("[{}] 저장 완료: 성공={}, 실패={}, 미매칭 건너뜀={}, 이상치 제외={}, 링크 코드 매칭={}",
+                source.getName(), successCount, failCount, skippedCount, excludedCount, sourceKeyMatchedCount);
         return savedRun;
+    }
+
+    private Map<String, MembershipCourse> loadCoursesBySourceKey(CrawlSource source) {
+        if (!source.isMatchBySourceKey()) {
+            return Map.of();
+        }
+        return courseSourceMappingRepository.findActiveCourseMappingsBySource(source).stream()
+                .collect(Collectors.groupingBy(
+                        CourseSourceMapping::getSourceKey,
+                        Collectors.mapping(CourseSourceMapping::getCourse, Collectors.toList())))
+                .entrySet().stream()
+                .filter(entry -> entry.getValue().size() == 1)
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().get(0)));
     }
 
     private Map<Long, List<Long>> loadOtherSourcePrices(CrawlSource source, List<MatchedPrice> matched) {
@@ -258,8 +278,11 @@ public class CollectPersistenceService {
             extractedType = alias.getMembershipType();
         } else {
             CourseNameNormalizer.NormalizedCourse normalized = CourseNameNormalizer.normalize(trimmed);
-            baseName = normalized.name();
-            extractedType = normalized.type();
+            alias = aliases.get(normalized.name());
+            baseName = alias != null ? alias.getCanonicalName() : normalized.name();
+            extractedType = alias != null && alias.getMembershipType() != null
+                    ? alias.getMembershipType()
+                    : normalized.type();
         }
         String name = productName == null ? baseName : baseName + productName;
 
@@ -306,7 +329,9 @@ public class CollectPersistenceService {
         if (alias != null) {
             return alias.getCanonicalName();
         }
-        return CourseNameNormalizer.normalize(trimmed).name();
+        String normalizedName = CourseNameNormalizer.normalize(trimmed).name();
+        CourseAlias normalizedAlias = aliases.get(normalizedName);
+        return normalizedAlias != null ? normalizedAlias.getCanonicalName() : normalizedName;
     }
 
     private record MatchedPrice(CollectedPrice price, MembershipCourse course) {}

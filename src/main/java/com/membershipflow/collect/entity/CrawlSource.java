@@ -35,6 +35,9 @@ public class CrawlSource {
     @Column(name = "allow_new_courses", nullable = false)
     private boolean allowNewCourses;
 
+    @Column(name = "match_by_source_key", nullable = false)
+    private boolean matchBySourceKey;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -44,12 +47,13 @@ public class CrawlSource {
 
     @Builder
     public CrawlSource(String name, String baseUrl, CrawlType crawlType, boolean active,
-                       Boolean allowNewCourses) {
+                       Boolean allowNewCourses, Boolean matchBySourceKey) {
         this.name            = name;
         this.baseUrl         = baseUrl;
         this.crawlType       = crawlType;
         this.active          = active;
         this.allowNewCourses = allowNewCourses == null || allowNewCourses;
+        this.matchBySourceKey = Boolean.TRUE.equals(matchBySourceKey);
         this.createdAt       = LocalDateTime.now();
     }
 }

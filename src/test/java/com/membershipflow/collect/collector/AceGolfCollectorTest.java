@@ -15,6 +15,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 class AceGolfCollectorTest {
 
@@ -133,6 +134,32 @@ class AceGolfCollectorTest {
         assertThat(result.get(2).membershipType()).isEqualTo(MembershipType.PREFERRED);
         assertThat(result.get(3).courseName()).isEqualTo("강남300 주중개인");
         assertThat(result.get(3).membershipType()).isEqualTo(MembershipType.WEEKDAY);
+    }
+
+    @Test
+    @DisplayName("종목명 끝의 '회원권'은 떼고 코스명과 구분을 읽는다")
+    void parse_membershipSuffix_isStripped() {
+        Document doc = Jsoup.parse("""
+                <table class="list">
+                  <tbody>
+                    <tr><td class="cc"><a href="golf_detail_info.php?code=b01&m_id=b01_p02">부산 여자 회원권</a></td><td class="number">41,000</td></tr>
+                    <tr><td class="cc"><a href="golf_detail_info.php?code=e18&m_id=e18_p04">더 시에나 서울 주중가족 회원권</a></td><td class="number">11,000</td></tr>
+                    <tr><td class="cc"><a href="golf_detail_info.php?code=e20&m_id=e20_p01">88(팔팔) 회원권</a></td><td class="number">45,000</td></tr>
+                    <tr><td class="cc"><a href="golf_detail_info.php?code=z01&m_id=z01_p01">회원권</a></td><td class="number">1,000</td></tr>
+                  </tbody>
+                </table>
+                """);
+
+        List<CollectedPrice> result = collector.parse(doc);
+
+        assertThat(result).extracting(CollectedPrice::courseName, CollectedPrice::membershipType, CollectedPrice::sourceKey)
+                .containsExactly(
+                        tuple("부산 여자", null, "b01:b01_p02"),
+                        tuple("더 시에나 서울 주중가족", MembershipType.WEEKDAY, "e18:e18_p04"),
+                        tuple("88(팔팔)", null, "e20:e20_p01"),
+                        tuple("회원권", null, "z01:z01_p01"));
+        assertThat(CourseNameNormalizer.normalize(result.get(0).courseName()))
+                .isEqualTo(new CourseNameNormalizer.NormalizedCourse("부산", MembershipType.FEMALE));
     }
 
     @Test
