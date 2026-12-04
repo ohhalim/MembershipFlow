@@ -118,18 +118,19 @@ class CurrentPriceClockMySqlTest {
     }
 
     @Test
-    @DisplayName("방금 저장한 가격으로 상승 랭킹이 잡힌다")
-    void justCollectedPriceIsRanked() {
+    @DisplayName("방금 저장한 가격으로 7일 등락이 잡힌다")
+    void justCollectedPriceIsCompared() {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime baseTime = now.minusDays(7);
         saveAt(baseTime.minusHours(1), 90_000_000L);
         saveAt(now.minusMinutes(1), 100_000_000L);
 
-        List<Object[]> rows = courseRepository.findRankingPage(
-                baseTime, baseTime.minusDays(7), baseTime.plusDays(7), null, "GAIN",
-                Integer.MAX_VALUE, 0);
+        List<Object[]> rows = priceHistoryRepository.findCommonSourcePricesBetween(
+                List.of(course.getId()), baseTime, baseTime.minusDays(7),
+                now.minus(PriceHistoryRepository.CURRENT_PRICE_WINDOW), now);
 
-        assertThat(rows).hasSize(1);
+        assertThat(rows).singleElement()
+                .satisfies(row -> assertThat(((Number) row[1]).longValue()).isEqualTo(100_000_000L));
     }
 
     private PriceHistory saveAt(LocalDateTime collectedAt) {

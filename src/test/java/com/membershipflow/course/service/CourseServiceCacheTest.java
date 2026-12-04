@@ -3,7 +3,6 @@ package com.membershipflow.course.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.times;
@@ -15,6 +14,7 @@ import com.membershipflow.course.entity.MembershipCourse;
 import com.membershipflow.course.entity.MembershipType;
 import com.membershipflow.course.repository.CourseInfoRepository;
 import com.membershipflow.course.repository.MembershipCourseRepository;
+import com.membershipflow.price.dto.PriceChange;
 import com.membershipflow.price.event.PriceDataUpdatedEvent;
 import com.membershipflow.price.service.PriceService;
 import java.math.BigDecimal;
@@ -77,35 +77,31 @@ class CourseServiceCacheTest {
     }
 
     @Test
-    @DisplayName("랭킹은 기간, 방향, 종류가 같으면 페이지가 달라도 한 번만 조회한다")
-    void ranking_sharesOneQueryAcrossPages() {
-        given(courseRepository.findRankingPage(
-                any(), any(), any(), eq(null), eq("GAIN"), eq(Integer.MAX_VALUE), eq(0L)))
-                .willReturn(rows(3));
+    @DisplayName("랭킹은 기간, 방향, 종류가 같으면 페이지가 달라도 한 번만 계산한다")
+    void ranking_sharesOneCalculationAcrossPages() {
+        given(courseRepository.findAllByActiveTrue()).willReturn(List.of(course(1L), course(2L), course(3L)));
+        given(priceService.getPriceChanges(anyList(), any())).willReturn(gains(3));
 
         assertThat(courseService.getRanking("7d", "GAIN", null, 0, 2).content()).hasSize(2);
         assertThat(courseService.getRanking("7D", "gain", null, 1, 2).content())
                 .singleElement()
                 .satisfies(item -> assertThat(item.rank()).isEqualTo(3));
 
-        then(courseRepository).should(times(1)).findRankingPage(
-                any(), any(), any(), eq(null), eq("GAIN"), eq(Integer.MAX_VALUE), eq(0L));
+        then(priceService).should(times(1)).getPriceChanges(anyList(), any());
     }
 
     @Test
-    @DisplayName("랭킹은 방향과 종류가 다르면 따로 조회한다")
+    @DisplayName("랭킹은 방향과 종류가 다르면 따로 계산한다")
     void ranking_separatesSortAndCourseType() {
-        given(courseRepository.findRankingPage(
-                any(), any(), any(), any(), any(), eq(Integer.MAX_VALUE), eq(0L)))
-                .willReturn(rows(1));
+        given(courseRepository.findAllByActiveTrue()).willReturn(List.of(course(1L)));
+        given(priceService.getPriceChanges(anyList(), any())).willReturn(gains(1));
 
         courseService.getRanking("7d", "GAIN", null, 0, 20);
         courseService.getRanking("7d", "LOSS", null, 0, 20);
         courseService.getRanking("7d", "GAIN", CourseType.GOLF, 0, 20);
         courseService.getRanking("30d", "GAIN", null, 0, 20);
 
-        then(courseRepository).should(times(4)).findRankingPage(
-                any(), any(), any(), any(), any(), eq(Integer.MAX_VALUE), eq(0L));
+        then(priceService).should(times(4)).getPriceChanges(anyList(), any());
     }
 
     @Test
@@ -156,10 +152,9 @@ class CourseServiceCacheTest {
         return course;
     }
 
-    private static List<Object[]> rows(int count) {
-        return java.util.stream.IntStream.rangeClosed(1, count)
-                .mapToObj(id -> new Object[]{(long) id, "코스" + id, "경기", "GOLF", "REGULAR",
-                        110L, 100L, new BigDecimal("10.00"), 10L})
-                .toList();
+    private static java.util.Map<Long, PriceChange> gains(int count) {
+        return java.util.stream.LongStream.rangeClosed(1, count).boxed()
+                .collect(java.util.stream.Collectors.toMap(id -> id,
+                        id -> new PriceChange(id, 110L, 100L, new BigDecimal("10.00"))));
     }
 }
