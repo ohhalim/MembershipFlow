@@ -116,44 +116,6 @@ public interface PriceHistoryRepository extends JpaRepository<PriceHistory, Long
         return findLatestPerSourceEntitiesByCourseIdsBetween(courseIds, now.minus(CURRENT_PRICE_WINDOW), now);
     }
 
-    // 7일 전 배치 조회 (priceChangeRate 계산용)
-    @Query(value = """
-            SELECT representative.id, representative.course_id, representative.source_id,
-                   representative.price, representative.collected_at, representative.collect_run_id
-            FROM (
-                SELECT latest.id, latest.course_id, latest.source_id, latest.price,
-                       latest.collected_at, latest.collect_run_id,
-                       ROW_NUMBER() OVER (
-                           PARTITION BY latest.course_id
-                           ORDER BY latest.price ASC,
-                                    ABS(TIMESTAMPDIFF(SECOND, latest.collected_at, :baseTime)),
-                                    latest.id DESC
-                       ) AS representative_rn
-                FROM (
-                    SELECT ph.id, ph.course_id, ph.source_id, ph.price,
-                           ph.collected_at, ph.collect_run_id,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY ph.course_id, ph.source_id
-                               ORDER BY ABS(TIMESTAMPDIFF(SECOND, ph.collected_at, :baseTime)),
-                                        ph.collected_at DESC, ph.id DESC
-                           ) AS source_rn
-                    FROM price_history ph
-                    JOIN crawl_source cs ON cs.id = ph.source_id
-                    WHERE ph.course_id IN (:courseIds)
-                      AND cs.active = TRUE
-                      AND ph.collected_at BETWEEN :from AND :to
-                      AND ph.collected_at <= :baseTime
-                ) latest
-                WHERE latest.source_rn = 1
-            ) representative
-            WHERE representative.representative_rn = 1
-            """, nativeQuery = true)
-    List<PriceHistory> findNearestToBatchByTime(
-            @Param("courseIds") List<Long> courseIds,
-            @Param("baseTime") LocalDateTime baseTime,
-            @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to);
-
     // 차트 — DAY 집계
     @Query(value = """
             SELECT DATE(collected_at) as date,
@@ -253,42 +215,44 @@ public interface PriceHistoryRepository extends JpaRepository<PriceHistory, Long
         return countCoursesUpdatedBetween(since, LocalDateTime.now());
     }
 
-    // 랭킹용 기준 시점 가격.
-    // 기준시각 이후 행을 선택하지 않으며, 소스별 기준가 중 최저가 행을 반환한다.
     @Query(value = """
-            SELECT representative.id, representative.course_id, representative.source_id,
-                   representative.price, representative.collected_at, representative.collect_run_id
+            SELECT cur.course_id,
+                   MIN(cur.price) AS current_price,
+                   MIN(bas.price) AS base_price,
+                   ROUND((MIN(cur.price) - MIN(bas.price)) * 100.0 / NULLIF(MIN(bas.price), 0), 2)
+                       AS change_rate
             FROM (
-                SELECT latest.id, latest.course_id, latest.source_id, latest.price,
-                       latest.collected_at, latest.collect_run_id,
+                SELECT ph.course_id, ph.source_id, ph.price,
                        ROW_NUMBER() OVER (
-                           PARTITION BY latest.course_id
-                           ORDER BY latest.price ASC,
-                                    ABS(TIMESTAMPDIFF(SECOND, latest.collected_at, :baseTime)),
-                                    latest.id DESC
-                       ) AS representative_rn
-                FROM (
-                    SELECT ph.id, ph.course_id, ph.source_id, ph.price,
-                           ph.collected_at, ph.collect_run_id,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY ph.course_id, ph.source_id
-                               ORDER BY ABS(TIMESTAMPDIFF(SECOND, ph.collected_at, :baseTime)),
-                                        ph.collected_at DESC, ph.id DESC
-                           ) AS source_rn
-                    FROM price_history ph
-                    JOIN crawl_source cs ON cs.id = ph.source_id
-                    WHERE ph.course_id IN (:courseIds)
-                      AND cs.active = TRUE
-                      AND ph.collected_at BETWEEN :searchFrom AND :searchTo
-                      AND ph.collected_at <= :baseTime
-                ) latest
-                WHERE latest.source_rn = 1
-            ) representative
-            WHERE representative.representative_rn = 1
+                           PARTITION BY ph.course_id, ph.source_id
+                           ORDER BY ph.collected_at DESC, ph.id DESC
+                       ) AS rn
+                FROM price_history ph
+                JOIN crawl_source cs ON cs.id = ph.source_id
+                WHERE ph.course_id IN (:courseIds)
+                  AND cs.active = TRUE
+                  AND ph.collected_at BETWEEN :freshFrom AND :now
+            ) cur
+            JOIN (
+                SELECT ph.course_id, ph.source_id, ph.price,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY ph.course_id, ph.source_id
+                           ORDER BY ph.collected_at DESC, ph.id DESC
+                       ) AS rn
+                FROM price_history ph
+                JOIN crawl_source cs ON cs.id = ph.source_id
+                WHERE ph.course_id IN (:courseIds)
+                  AND cs.active = TRUE
+                  AND ph.collected_at BETWEEN :baseFrom AND :baseTime
+            ) bas ON bas.course_id = cur.course_id AND bas.source_id = cur.source_id
+            WHERE cur.rn = 1
+              AND bas.rn = 1
+            GROUP BY cur.course_id
             """, nativeQuery = true)
-    List<PriceHistory> findBasePriceForRanking(
+    List<Object[]> findCommonSourcePricesBetween(
             @Param("courseIds") List<Long> courseIds,
             @Param("baseTime") LocalDateTime baseTime,
-            @Param("searchFrom") LocalDateTime searchFrom,
-            @Param("searchTo") LocalDateTime searchTo);
+            @Param("baseFrom") LocalDateTime baseFrom,
+            @Param("freshFrom") LocalDateTime freshFrom,
+            @Param("now") LocalDateTime now);
 }

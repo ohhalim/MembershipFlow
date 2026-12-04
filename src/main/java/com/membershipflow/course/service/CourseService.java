@@ -16,6 +16,7 @@ import com.membershipflow.course.entity.MembershipCourse;
 import com.membershipflow.course.entity.MembershipType;
 import com.membershipflow.course.repository.CourseInfoRepository;
 import com.membershipflow.course.repository.MembershipCourseRepository;
+import com.membershipflow.price.dto.PriceChange;
 import com.membershipflow.price.entity.PriceHistory;
 import com.membershipflow.price.event.PriceDataUpdatedEvent;
 import com.membershipflow.price.service.PriceService;
@@ -32,8 +33,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -54,6 +56,8 @@ public class CourseService {
             List.of(SUMMARY_CACHE, RANKING_CACHE, SOURCE_COMPARISON_CACHE, LIST_CACHE);
     private static final int CACHEABLE_LIST_PAGE_SIZE = 20;
     private static final int CACHEABLE_LIST_MAX_PAGE = 50;
+    private static final Duration LIST_CHANGE_PERIOD = Duration.ofDays(7);
+    private static final Duration SUMMARY_CHANGE_PERIOD = Duration.ofDays(1);
 
     private final MembershipCourseRepository courseRepository;
     private final CourseInfoRepository courseInfoRepository;
@@ -91,12 +95,11 @@ public class CourseService {
 
         Map<Long, PriceHistory> latestMap = ids.isEmpty() ? Map.of()
                 : priceService.getLatestPriceBatch(ids);
-        Map<Long, PriceHistory> baseMap   = ids.isEmpty() ? Map.of()
-                : priceService.get7dBasePriceBatch(ids);
+        Map<Long, PriceChange> changeMap = priceService.getPriceChanges(ids, LIST_CHANGE_PERIOD);
         Map<Long, List<CourseListItemResponse.SourcePriceItem>> sourcePriceMap = getSourcePriceMap(ids);
 
         List<CourseListItemResponse> content = page.getContent().stream()
-                .map(c -> toCourseListItem(c, latestMap, baseMap, sourcePriceMap))
+                .map(c -> toCourseListItem(c, latestMap, changeMap, sourcePriceMap))
                 .toList();
 
         return new PageImpl<>(content, pageable, page.getTotalElements());
@@ -123,11 +126,11 @@ public class CourseService {
                                 .price(c.getLatestPrice())
                                 .collectedAt(c.getLatestPriceAt())
                                 .build()));
-        Map<Long, PriceHistory> baseMap   = ids.isEmpty() ? Map.of() : priceService.get7dBasePriceBatch(ids);
+        Map<Long, PriceChange> changeMap = priceService.getPriceChanges(ids, LIST_CHANGE_PERIOD);
         Map<Long, List<CourseListItemResponse.SourcePriceItem>> sourcePriceMap = getSourcePriceMap(ids);
 
         List<CourseListItemResponse> content = paged.stream()
-                .map(c -> toCourseListItem(c, latestMap, baseMap, sourcePriceMap))
+                .map(c -> toCourseListItem(c, latestMap, changeMap, sourcePriceMap))
                 .toList();
 
         return new PageImpl<>(content, pageable, total);
@@ -150,10 +153,9 @@ public class CourseService {
 
     private CourseListItemResponse toCourseListItem(MembershipCourse c,
                                                      Map<Long, PriceHistory> latestMap,
-                                                     Map<Long, PriceHistory> baseMap,
+                                                     Map<Long, PriceChange> changeMap,
                                                      Map<Long, List<CourseListItemResponse.SourcePriceItem>> sourcePriceMap) {
         PriceHistory latest = latestMap.get(c.getId());
-        PriceHistory base   = baseMap.get(c.getId());
         List<CourseListItemResponse.SourcePriceItem> sourcePrices =
                 sourcePriceMap.getOrDefault(c.getId(), List.of());
         CourseListItemResponse.SourcePriceItem representative = resolveRepresentativeSourcePrice(sourcePrices);
@@ -176,7 +178,7 @@ public class CourseService {
                 c.getHoles(),
                 latestPrice,
                 updatedAt,
-                calcChangeRate(representativeHistory, base),
+                representativeHistory != null ? calcChangeRate(changeMap.get(c.getId())) : null,
                 latestPriceSource,
                 sourcePrices);
     }
@@ -235,9 +237,8 @@ public class CourseService {
                 .map(com.membershipflow.price.dto.LatestSourcePriceResponse::sourceName)
                 .findFirst()
                 .orElse(null);
-        PriceHistory base = priceService.get7dBasePriceBatch(List.of(courseId)).get(courseId);
         Double changeRate = latestPrice != null
-                ? calcChangeRate(PriceHistory.builder().price(latestPrice).build(), base)
+                ? calcChangeRate(priceService.getPriceChanges(List.of(courseId), LIST_CHANGE_PERIOD).get(courseId))
                 : null;
 
         return CourseDetailResponse.of(
@@ -312,31 +313,43 @@ public class CourseService {
     }
 
     private List<RankingItemResponse> loadRanking(String periodKey, String sort, String courseTypeName) {
-        LocalDateTime baseTime = LocalDateTime.now().minus(parsePeriod(periodKey));
-        long periodDays = java.time.temporal.ChronoUnit.DAYS.between(baseTime, LocalDateTime.now());
-        long windowDays = Math.max(7, periodDays);
-        LocalDateTime searchFrom = baseTime.minusDays(windowDays);
-        LocalDateTime searchTo = baseTime.plusDays(windowDays);
-
-        List<Object[]> rows = courseRepository.findRankingPage(
-                baseTime, searchFrom, searchTo, courseTypeName, sort, Integer.MAX_VALUE, 0);
-        return IntStream.range(0, rows.size())
-                .mapToObj(index -> toRankingItem(rows.get(index), index + 1))
+        List<MembershipCourse> courses = courseRepository.findAllByActiveTrue().stream()
+                .filter(c -> courseTypeName == null
+                        || (c.getCourseType() != null && c.getCourseType().name().equals(courseTypeName)))
+                .toList();
+        Map<Long, PriceChange> changes = priceService.getPriceChanges(
+                courses.stream().map(MembershipCourse::getId).toList(), parsePeriod(periodKey));
+        boolean loss = "LOSS".equals(sort);
+        Comparator<PriceChange> byRate = Comparator.comparing(PriceChange::changeRate);
+        Comparator<PriceChange> order = (loss ? byRate : byRate.reversed())
+                .thenComparing(PriceChange::courseId);
+        Map<Long, MembershipCourse> courseById = courses.stream()
+                .collect(Collectors.toMap(MembershipCourse::getId, c -> c));
+        List<PriceChange> ranked = changes.values().stream()
+                .filter(change -> change.basePrice() != 0 && change.changeRate() != null)
+                .filter(change -> loss ? change.changeRate().signum() < 0 : change.changeRate().signum() > 0)
+                .sorted(order)
+                .toList();
+        return IntStream.range(0, ranked.size())
+                .mapToObj(index -> {
+                    PriceChange change = ranked.get(index);
+                    return toRankingItem(courseById.get(change.courseId()), change, index + 1);
+                })
                 .toList();
     }
 
-    private RankingItemResponse toRankingItem(Object[] row, long rank) {
+    private RankingItemResponse toRankingItem(MembershipCourse course, PriceChange change, int rank) {
         return new RankingItemResponse(
-                Math.toIntExact(rank),
-                ((Number) row[0]).longValue(),
-                (String) row[1],
-                (String) row[2],
-                CourseType.valueOf((String) row[3]),
-                MembershipType.valueOf((String) row[4]),
-                ((Number) row[5]).longValue(),
-                ((Number) row[6]).longValue(),
-                ((Number) row[7]).doubleValue(),
-                ((Number) row[8]).longValue());
+                rank,
+                course.getId(),
+                course.getName(),
+                course.getRegion(),
+                course.getCourseType(),
+                course.getMembershipType(),
+                change.currentPrice(),
+                change.basePrice(),
+                change.changeRate().doubleValue(),
+                change.changeAmount());
     }
 
     // 시장 요약: 오늘 갱신 종목 수 + 1일 기준 상승/하락 종목 수 + 거래소 스프레드 지표
@@ -359,16 +372,11 @@ public class CourseService {
                         Collectors.mapping(
                                 row -> ((Number) row[2]).longValue(),
                                 Collectors.toList())));
-        Map<Long, PriceHistory> baseMap    = priceService.getBasePriceBatch(ids, LocalDateTime.now().minusDays(1));
-
         int risers = 0, fallers = 0;
-        for (Long id : ids) {
-            List<Long> currentPrices = pricesByCourse.get(id);
-            PriceHistory base    = baseMap.get(id);
-            if (currentPrices == null || base == null || base.getPrice() == 0) continue;
-            long diff = Collections.min(currentPrices) - base.getPrice();
-            if (diff > 0) risers++;
-            else if (diff < 0) fallers++;
+        for (PriceChange change : priceService.getPriceChanges(ids, SUMMARY_CHANGE_PERIOD).values()) {
+            if (change.basePrice() == 0) continue;
+            if (change.changeAmount() > 0) risers++;
+            else if (change.changeAmount() < 0) fallers++;
         }
 
         // 거래소 스프레드: 소스 2개 이상인 활성 종목 수 + 최대 가격차율(%)
@@ -470,9 +478,9 @@ public class CourseService {
                 .toList();
     }
 
-    private Double calcChangeRate(PriceHistory latest, PriceHistory base) {
-        if (latest == null || base == null || base.getPrice() == 0) return null;
-        double rate = (double) (latest.getPrice() - base.getPrice()) / base.getPrice() * 100;
+    private Double calcChangeRate(PriceChange change) {
+        if (change == null || change.basePrice() == 0) return null;
+        double rate = (double) change.changeAmount() / change.basePrice() * 100;
         return Math.round(rate * 100d) / 100d;
     }
 
@@ -483,7 +491,7 @@ public class CourseService {
         };
     }
 
-    private java.time.temporal.TemporalAmount parsePeriod(String period) {
+    private static Duration parsePeriod(String period) {
         return switch (period) {
             case "1d"  -> java.time.Duration.ofDays(1);
             case "30d" -> java.time.Duration.ofDays(30);

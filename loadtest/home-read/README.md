@@ -9,7 +9,8 @@
 - `run-levels.sh`: 동시 사용자 단계별로 60초씩 k6를 돌리고 8초 간격으로 `docker stats`를 남긴다
 - `analyze.py`: 단계별 처리량, 실패율, 홈 화면 p50/p95/p99, API별 p95, CPU를 표로 만든다
 - `profile-queries.sh`: API 요청 1건이 실행한 SQL과 DB 시간을 `performance_schema`에서 읽는다
-- `golden.sh`: 요약, 출처 비교, 목록, 랭킹(1d, 7d, 30d, 90d × 상승, 하락, 모든 페이지) 응답을 저장한다. 변경 전후 `diff -r`로 응답이 같은지 본다
+- `golden.sh`: 요약, 출처 비교, 목록, 랭킹(1d, 7d, 30d, 90d × 상승, 하락, 모든 페이지), 활성 코스 전체 상세 응답을 저장한다. 변경 전후 `diff -r`로 응답이 같은지 본다
+- `measure-cache-miss.sh`: 백엔드를 재시작해 캐시를 비운 뒤 요약, 랭킹, 목록을 한 번씩 호출하고 요청별 DB 시간을 합산한다
 
 ## 준비
 

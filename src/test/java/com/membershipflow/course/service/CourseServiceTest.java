@@ -3,6 +3,7 @@ package com.membershipflow.course.service;
 import com.membershipflow.course.dto.CourseDetailResponse;
 import com.membershipflow.course.dto.CourseListItemResponse;
 import com.membershipflow.course.dto.MarketSummaryResponse;
+import com.membershipflow.course.dto.RankingItemResponse;
 import com.membershipflow.course.dto.RankingPageResponse;
 import com.membershipflow.course.dto.SourceComparisonItem;
 import com.membershipflow.course.entity.CourseInfo;
@@ -11,6 +12,7 @@ import com.membershipflow.course.entity.MembershipCourse;
 import com.membershipflow.course.entity.MembershipType;
 import com.membershipflow.course.repository.CourseInfoRepository;
 import com.membershipflow.course.repository.MembershipCourseRepository;
+import com.membershipflow.price.dto.PriceChange;
 import com.membershipflow.price.entity.PriceHistory;
 import com.membershipflow.price.service.PriceService;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +29,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.math.BigDecimal;
 import java.util.List;
@@ -181,8 +184,8 @@ class CourseServiceTest {
     }
 
     @Test
-    @DisplayName("상세의 changeRate는 latestPrice와 7일 기준가를 비교한 값이다 (#168)")
-    void getDetail_changeRate_comparesLatestPriceWithBasePrice() {
+    @DisplayName("상세의 changeRate는 공통 출처의 7일 등락률이다 (#498)")
+    void getDetail_changeRate_usesCommonSourceChange() {
         // given — 거래소 최저가 438,000,000 vs 7일 전 기준가 400,000,000 → +9.5%
         given(courseRepository.findById(COURSE_ID)).willReturn(Optional.of(course));
         given(priceService.getLatestBySource(COURSE_ID)).willReturn(List.of(
@@ -190,12 +193,8 @@ class CourseServiceTest {
                         "동부회원권", "http://dbm-market.co.kr", 438_000_000L,
                         LocalDateTime.of(2026, 7, 7, 7, 0))));
         given(courseInfoRepository.findByCourseId(COURSE_ID)).willReturn(Optional.empty());
-        PriceHistory base = PriceHistory.builder()
-                .price(400_000_000L)
-                .collectedAt(LocalDateTime.of(2026, 6, 30, 7, 0))
-                .build();
-        given(priceService.get7dBasePriceBatch(List.of(COURSE_ID)))
-                .willReturn(Map.of(COURSE_ID, base));
+        given(priceService.getPriceChanges(List.of(COURSE_ID), Duration.ofDays(7)))
+                .willReturn(Map.of(COURSE_ID, change(COURSE_ID, 438_000_000L, 400_000_000L, "9.50")));
 
         // when
         CourseDetailResponse detail = courseService.getDetail(COURSE_ID);
@@ -273,24 +272,18 @@ class CourseServiceTest {
     }
 
     @Test
-    @DisplayName("changeRate는 대표 최저가와 7일 대표 기준가를 비교한다 (#262)")
-    void search_changeRate_usesRepresentativePrice() {
-        // given — 대표 최신가 438,000,000 / 7일 전 기준가 400,000,000 → +9.5%
-        PriceHistory base = PriceHistory.builder()
-                .price(400_000_000L)
-                .collectedAt(LocalDateTime.of(2026, 6, 30, 7, 0))
-                .build();
+    @DisplayName("목록 changeRate는 공통 출처의 7일 등락률이다 (#498)")
+    void search_changeRate_usesCommonSourceChange() {
         stubSearch(List.of(
                 new Object[]{COURSE_ID, "동아골프", 450_000_000L},
                 new Object[]{COURSE_ID, "동부회원권", 438_000_000L}));
-        given(priceService.get7dBasePriceBatch(anyList()))
-                .willReturn(Map.of(COURSE_ID, base));
+        given(priceService.getPriceChanges(anyList(), eq(Duration.ofDays(7))))
+                .willReturn(Map.of(COURSE_ID, change(COURSE_ID, 438_000_000L, 400_000_000L, "9.50")));
 
         // when
         Page<CourseListItemResponse> result =
                 courseService.search(null, null, null, null, null, pageable);
 
-        // then — 대표 가격과 등락률 모두 거래소별 대표 최저가 기준
         CourseListItemResponse item = result.getContent().get(0);
         assertThat(item.latestPrice()).isEqualTo(438_000_000L);
         assertThat(item.changeRate()).isEqualTo(9.5);
@@ -306,7 +299,6 @@ class CourseServiceTest {
                 .willReturn(List.of(course));
         given(courseRepository.countSearch(any(), any(), any(), any())).willReturn(1L);
         given(priceService.getLatestPerSourceRows(anyList())).willReturn(List.of());
-        given(priceService.get7dBasePriceBatch(anyList())).willReturn(Map.of());
 
         // when
         Page<CourseListItemResponse> result =
@@ -328,7 +320,6 @@ class CourseServiceTest {
                 .willReturn(List.of(course));
         given(courseRepository.countSearch(any(), any(), any(), any())).willReturn(1L);
         given(priceService.getLatestPerSourceRows(anyList())).willReturn(List.of());
-        given(priceService.get7dBasePriceBatch(anyList())).willReturn(Map.of());
 
         // when
         Page<CourseListItemResponse> result =
@@ -341,46 +332,65 @@ class CourseServiceTest {
     }
 
     @Test
-    @DisplayName("랭킹은 전체 순위를 한 번 조회해 요청한 페이지만큼 잘라 반환한다")
+    @DisplayName("랭킹은 등락률 내림차순 전체 순위를 만들어 요청한 페이지만큼 잘라 반환한다")
     void getRanking_slicesFullRanking() {
-        given(courseRepository.findRankingPage(
-                any(), any(), any(), org.mockito.ArgumentMatchers.isNull(),
-                eq("GAIN"), eq(Integer.MAX_VALUE), eq(0L)))
-                .willReturn(threeGainRows());
+        stubRanking(Duration.ofDays(7));
 
         RankingPageResponse result = courseService.getRanking("7D", "GAIN", null, 0, 2);
 
-        assertThat(result.content()).hasSize(2);
+        assertThat(result.content()).extracting(RankingItemResponse::courseId).containsExactly(1L, 2L);
         assertThat(result.content().get(0).rank()).isEqualTo(1);
         assertThat(result.content().get(0).changeRate()).isEqualTo(12.5);
+        assertThat(result.content().get(0).changeAmount()).isEqualTo(50_000_000L);
         assertThat(result.totalElements()).isEqualTo(3);
         assertThat(result.hasNext()).isTrue();
-        then(courseRepository).should(never()).findAllByActiveTrue();
-        then(priceService).shouldHaveNoInteractions();
     }
 
     @Test
-    @DisplayName("두 번째 랭킹 페이지의 순위는 앞 페이지 다음 번호부터 시작한다")
-    void getRanking_secondPage_assignsOffsetRank() {
-        given(courseRepository.findRankingPage(
-                any(), any(), any(), eq("GOLF"), eq("LOSS"), eq(Integer.MAX_VALUE), eq(0L)))
-                .willReturn(threeGainRows());
+    @DisplayName("상승 랭킹은 등락률이 같으면 코스 ID 오름차순이고 하락, 보합, 기준가 0인 코스는 빠진다")
+    void getRanking_gainOrdersByRateThenId() {
+        stubRanking(Duration.ofDays(7));
 
-        RankingPageResponse result = courseService.getRanking("1M", "LOSS", CourseType.GOLF, 1, 2);
+        RankingPageResponse result = courseService.getRanking("7d", "GAIN", null, 0, 20);
 
-        assertThat(result.content()).singleElement()
-                .satisfies(item -> assertThat(item.rank()).isEqualTo(3));
-        assertThat(result.totalElements()).isEqualTo(3);
+        assertThat(result.content()).extracting(RankingItemResponse::courseId).containsExactly(1L, 2L, 5L);
+    }
+
+    @Test
+    @DisplayName("하락 랭킹은 등락률 오름차순이고 순위는 페이지를 넘어 이어진다")
+    void getRanking_lossOrdersAscendingAndContinuesRank() {
+        stubRanking(Duration.ofDays(30));
+
+        RankingPageResponse result = courseService.getRanking("30d", "LOSS", null, 1, 1);
+
+        assertThat(result.content()).singleElement().satisfies(item -> {
+            assertThat(item.courseId()).isEqualTo(6L);
+            assertThat(item.rank()).isEqualTo(2);
+        });
+        assertThat(result.totalElements()).isEqualTo(2);
         assertThat(result.hasNext()).isFalse();
+    }
+
+    @Test
+    @DisplayName("랭킹은 요청한 종류의 코스만 등락률을 계산한다")
+    void getRanking_filtersCourseType() {
+        MembershipCourse golf = buildCourse(1L, "88", "경기");
+        MembershipCourse condo = MembershipCourse.builder()
+                .name("콘도").courseType(CourseType.CONDO).membershipType(MembershipType.REGULAR).build();
+        ReflectionTestUtils.setField(condo, "id", 9L);
+        given(courseRepository.findAllByActiveTrue()).willReturn(List.of(golf, condo));
+        given(priceService.getPriceChanges(List.of(1L), Duration.ofDays(1)))
+                .willReturn(Map.of(1L, change(1L, 110L, 100L, "10.00")));
+
+        RankingPageResponse result = courseService.getRanking("1d", "GAIN", CourseType.GOLF, 0, 20);
+
+        assertThat(result.content()).extracting(RankingItemResponse::courseId).containsExactly(1L);
     }
 
     @Test
     @DisplayName("랭킹 대상이 없으면 빈 페이지와 전체 개수 0을 반환한다")
     void getRanking_noRows_returnsEmptyPage() {
-        given(courseRepository.findRankingPage(
-                any(), any(), any(), org.mockito.ArgumentMatchers.isNull(),
-                eq("GAIN"), eq(Integer.MAX_VALUE), eq(0L)))
-                .willReturn(List.of());
+        given(courseRepository.findAllByActiveTrue()).willReturn(List.of());
 
         RankingPageResponse result = courseService.getRanking("7d", "GAIN", null, 0, 20);
 
@@ -392,10 +402,7 @@ class CourseServiceTest {
     @Test
     @DisplayName("범위를 넘은 랭킹 페이지는 비어 있고 전체 개수는 유지한다")
     void getRanking_pageBeyondRange_keepsTotal() {
-        given(courseRepository.findRankingPage(
-                any(), any(), any(), org.mockito.ArgumentMatchers.isNull(),
-                eq("GAIN"), eq(Integer.MAX_VALUE), eq(0L)))
-                .willReturn(threeGainRows());
+        stubRanking(Duration.ofDays(7));
 
         RankingPageResponse result = courseService.getRanking("7d", "GAIN", null, 999, 20);
 
@@ -404,14 +411,23 @@ class CourseServiceTest {
         assertThat(result.hasNext()).isFalse();
     }
 
-    private static List<Object[]> threeGainRows() {
-        return List.of(
-                new Object[]{1L, "88", "경기", "GOLF", "REGULAR",
-                        450_000_000L, 400_000_000L, new BigDecimal("12.50"), 50_000_000L},
-                new Object[]{2L, "남서울", "경기", "GOLF", "REGULAR",
-                        210_000_000L, 200_000_000L, new BigDecimal("5.00"), 10_000_000L},
-                new Object[]{3L, "가평", "경기", "GOLF", "REGULAR",
-                        180_000_000L, 200_000_000L, new BigDecimal("-10.00"), -20_000_000L});
+    private void stubRanking(Duration period) {
+        List<MembershipCourse> courses = java.util.stream.LongStream.rangeClosed(1, 7)
+                .mapToObj(id -> buildCourse(id, "코스" + id, "경기"))
+                .toList();
+        given(courseRepository.findAllByActiveTrue()).willReturn(courses);
+        given(priceService.getPriceChanges(List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L), period)).willReturn(Map.of(
+                1L, change(1L, 450_000_000L, 400_000_000L, "12.50"),
+                2L, change(2L, 210_000_000L, 200_000_000L, "5.00"),
+                3L, change(3L, 180_000_000L, 200_000_000L, "-10.00"),
+                4L, change(4L, 100_000_000L, 100_000_000L, "0.00"),
+                5L, change(5L, 105_000_000L, 100_000_000L, "5.00"),
+                6L, change(6L, 90_000_000L, 100_000_000L, "-10.00"),
+                7L, change(7L, 100_000_000L, 0L, null)));
+    }
+
+    private static PriceChange change(long courseId, long current, long base, String rate) {
+        return new PriceChange(courseId, current, base, rate == null ? null : new BigDecimal(rate));
     }
 
     @Test
@@ -522,8 +538,8 @@ class CourseServiceTest {
     }
 
     @Test
-    @DisplayName("getSummary는 출처별 최신가 중 최저가를 현재가로 써서 1일 기준가와 비교해 상승·하락 종목을 센다")
-    void getSummary_countsRisersAndFallersFromLowestSourcePrice() {
+    @DisplayName("getSummary는 공통 출처의 1일 등락으로 상승, 하락 종목을 센다 (#498)")
+    void getSummary_countsRisersAndFallersFromCommonSourceChange() {
         MembershipCourse course88 = buildCourse(1L, "88", "경기");
         MembershipCourse courseSmall = buildCourse(3L, "Small", "서울");
         MembershipCourse flat = buildCourse(4L, "보합", "충청");
@@ -534,10 +550,10 @@ class CourseServiceTest {
                 new Object[]{3L, "동부회원권", 200_000_000L},
                 new Object[]{3L, "시세닷컴", 210_000_000L},
                 new Object[]{4L, "동아골프", 100_000_000L}));
-        given(priceService.getBasePriceBatch(anyList(), any())).willReturn(Map.of(
-                1L, PriceHistory.builder().price(420_000_000L).build(),
-                3L, PriceHistory.builder().price(205_000_000L).build(),
-                4L, PriceHistory.builder().price(100_000_000L).build()));
+        given(priceService.getPriceChanges(anyList(), eq(Duration.ofDays(1)))).willReturn(Map.of(
+                1L, change(1L, 430_000_000L, 420_000_000L, "2.38"),
+                3L, change(3L, 200_000_000L, 205_000_000L, "-2.44"),
+                4L, change(4L, 100_000_000L, 100_000_000L, "0.00")));
 
         MarketSummaryResponse summary = courseService.getSummary();
 
