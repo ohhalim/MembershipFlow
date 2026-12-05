@@ -82,7 +82,7 @@ public class PaddleCheckoutStateService {
     }
 
     @Transactional
-    public void failRejectedTransaction(String attemptId) {
+    public void failUnattachedAttempt(String attemptId) {
         PaddleCheckoutAttempt attempt = attemptRepository.findByIdForUpdate(attemptId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SUBSCRIPTION_NOT_FOUND));
         if (attempt.getStatus() == PaddleCheckoutAttemptStatus.PENDING

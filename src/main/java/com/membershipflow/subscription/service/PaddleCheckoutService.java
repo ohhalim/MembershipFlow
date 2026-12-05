@@ -32,11 +32,14 @@ public class PaddleCheckoutService {
                     context.attemptId(), context.memberId(), context.planId(),
                     context.discountId());
         } catch (PaddleTransactionRejectedException e) {
-            stateService.failRejectedTransaction(context.attemptId());
+            stateService.failUnattachedAttempt(context.attemptId());
             throw new BusinessException(ErrorCode.PAYMENT_FAILED_ERROR);
         } catch (PaddleCircuitOpenException | PaddleAuthenticationException e) {
-            stateService.failRejectedTransaction(context.attemptId());
+            stateService.failUnattachedAttempt(context.attemptId());
             throw new BusinessException(ErrorCode.PAYMENT_TEMPORARILY_UNAVAILABLE);
+        } catch (RuntimeException e) {
+            stateService.failUnattachedAttempt(context.attemptId());
+            throw e;
         }
         stateService.attachTransaction(context.attemptId(), transactionId);
         return new PaddleTransactionResponse(transactionId, context.discountRate());

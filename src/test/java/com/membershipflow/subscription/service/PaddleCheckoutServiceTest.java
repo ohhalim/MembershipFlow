@@ -52,7 +52,7 @@ class PaddleCheckoutServiceTest {
 
         assertThat(response.transactionId()).isEqualTo("txn_test");
         verify(stateService).attachTransaction("attempt-id", "txn_test");
-        verify(stateService, never()).failRejectedTransaction("attempt-id");
+        verify(stateService, never()).failUnattachedAttempt("attempt-id");
     }
 
     @Test
@@ -95,23 +95,37 @@ class PaddleCheckoutServiceTest {
         assertThatThrownBy(() -> service.createTransaction(10L, 20L))
                 .isInstanceOf(BusinessException.class);
 
-        verify(stateService).failRejectedTransaction("attempt-id");
+        verify(stateService).failUnattachedAttempt("attempt-id");
         verify(stateService, never()).attachTransaction("attempt-id", "txn_test");
     }
 
     @Test
-    void createTransaction_keepsAttemptPendingForUncertainFailure() {
+    void createTransaction_marksAttemptFailedForServerErrorOrTimeout() {
         stubNewCheckout();
         when(paymentsClient.createTransaction(
                 "pri_monthly", "attempt-id", 10L, 20L, null))
-                .thenThrow(new BusinessException(
-                        com.membershipflow.common.exception.ErrorCode.PAYMENT_FAILED_ERROR));
+                .thenThrow(new BusinessException(ErrorCode.PAYMENT_FAILED_ERROR));
 
         assertThatThrownBy(() -> service.createTransaction(10L, 20L))
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
+                        .isEqualTo(ErrorCode.PAYMENT_FAILED_ERROR));
 
-        verify(stateService, never()).failRejectedTransaction("attempt-id");
-        verify(stateService, never()).attachTransaction("attempt-id", "txn_test");
+        verify(stateService).failUnattachedAttempt("attempt-id");
+        verify(stateService, never()).attachTransaction(any(), any());
+    }
+
+    @Test
+    void createTransaction_marksAttemptFailedForUnexpectedFailure() {
+        stubNewCheckout();
+        IllegalStateException failure = new IllegalStateException("unexpected");
+        when(paymentsClient.createTransaction(
+                "pri_monthly", "attempt-id", 10L, 20L, null))
+                .thenThrow(failure);
+
+        assertThatThrownBy(() -> service.createTransaction(10L, 20L)).isSameAs(failure);
+
+        verify(stateService).failUnattachedAttempt("attempt-id");
+        verify(stateService, never()).attachTransaction(any(), any());
     }
 
     @Test
@@ -125,7 +139,7 @@ class PaddleCheckoutServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(
                         exception.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_TEMPORARILY_UNAVAILABLE));
 
-        verify(stateService).failRejectedTransaction("attempt-id");
+        verify(stateService).failUnattachedAttempt("attempt-id");
         verify(stateService, never()).attachTransaction(any(), any());
     }
 
@@ -140,7 +154,7 @@ class PaddleCheckoutServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
                         .isEqualTo(ErrorCode.PAYMENT_TEMPORARILY_UNAVAILABLE));
 
-        verify(stateService).failRejectedTransaction("attempt-id");
+        verify(stateService).failUnattachedAttempt("attempt-id");
         verify(stateService, never()).attachTransaction("attempt-id", "txn_test");
     }
 

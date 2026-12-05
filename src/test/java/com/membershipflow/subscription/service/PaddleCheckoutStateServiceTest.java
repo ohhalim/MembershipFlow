@@ -119,27 +119,27 @@ class PaddleCheckoutStateServiceTest {
     }
 
     @Test
-    void failRejectedTransaction_marksUnattachedPendingAttemptFailed() {
+    void failUnattachedAttempt_marksUnattachedPendingAttemptFailed() {
         PaddleCheckoutAttempt attempt = new PaddleCheckoutAttempt(
                 mock(Member.class), mock(SubscriptionPlan.class), LocalDateTime.now());
         when(attemptRepository.findByIdForUpdate(attempt.getId()))
                 .thenReturn(Optional.of(attempt));
 
-        stateService.failRejectedTransaction(attempt.getId());
+        stateService.failUnattachedAttempt(attempt.getId());
 
         assertThat(attempt.getStatus()).isEqualTo(PaddleCheckoutAttemptStatus.FAILED);
         assertThat(attempt.getCompletedAt()).isNotNull();
     }
 
     @Test
-    void failRejectedTransaction_keepsAttemptWhenTransactionIsAlreadyAttached() {
+    void failUnattachedAttempt_keepsAttemptWhenTransactionIsAlreadyAttached() {
         PaddleCheckoutAttempt attempt = new PaddleCheckoutAttempt(
                 mock(Member.class), mock(SubscriptionPlan.class), LocalDateTime.now());
         attempt.attachTransaction("txn_test");
         when(attemptRepository.findByIdForUpdate(attempt.getId()))
                 .thenReturn(Optional.of(attempt));
 
-        stateService.failRejectedTransaction(attempt.getId());
+        stateService.failUnattachedAttempt(attempt.getId());
 
         assertThat(attempt.getStatus()).isEqualTo(PaddleCheckoutAttemptStatus.PENDING);
         assertThat(attempt.getCompletedAt()).isNull();
