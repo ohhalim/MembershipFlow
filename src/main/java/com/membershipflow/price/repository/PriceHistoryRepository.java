@@ -228,9 +228,7 @@ public interface PriceHistoryRepository extends JpaRepository<PriceHistory, Long
                            ORDER BY ph.collected_at DESC, ph.id DESC
                        ) AS rn
                 FROM price_history ph
-                JOIN crawl_source cs ON cs.id = ph.source_id
                 WHERE ph.course_id IN (:courseIds)
-                  AND cs.active = TRUE
                   AND ph.collected_at BETWEEN :freshFrom AND :now
             ) cur
             JOIN (
@@ -240,11 +238,10 @@ public interface PriceHistoryRepository extends JpaRepository<PriceHistory, Long
                            ORDER BY ph.collected_at DESC, ph.id DESC
                        ) AS rn
                 FROM price_history ph
-                JOIN crawl_source cs ON cs.id = ph.source_id
                 WHERE ph.course_id IN (:courseIds)
-                  AND cs.active = TRUE
                   AND ph.collected_at BETWEEN :baseFrom AND :baseTime
             ) bas ON bas.course_id = cur.course_id AND bas.source_id = cur.source_id
+            JOIN crawl_source cs ON cs.id = cur.source_id AND cs.active = TRUE
             WHERE cur.rn = 1
               AND bas.rn = 1
             GROUP BY cur.course_id
