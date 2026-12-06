@@ -1,0 +1,24 @@
+V5-scalar 7d SAME rows=419
+V5-scalar 30d SAME rows=419
+V5-scalar 1d SAME total[actual time=322..322] b: Index lookup on b using idx_price_history_course_source_time_id (course_id=cur.course_id, source_id=cur.source
+V5-scalar 90d SAME total[actual time=409..409] b: Index lookup on b using idx_price_history_course_source_time_id (course_id=cur.course_id, source_id=cur.source
+===== V5 90d plan
+-> Sort: pairs.course_id  (actual time=450..450 rows=419 loops=1)
+    -> Table scan on <temporary>  (actual time=450..450 rows=419 loops=1)
+        -> Aggregate using temporary table  (actual time=450..450 rows=419 loops=1)
+            -> Filter: (pairs.base_price is not null)  (cost=6.03..4.75 rows=18) (actual time=449..449 rows=979 loops=1)
+                -> Table scan on pairs  (cost=8.61..8.61 rows=0) (actual time=449..449 rows=991 loops=1)
+                    -> Materialize  (cost=6.11..6.11 rows=0) (actual time=449..449 rows=991 loops=1)
+                        -> Nested loop inner join  (cost=6.11 rows=0) (actual time=40.9..42.5 rows=991 loops=1)
+                            -> Filter: (cs.`active` = true)  (cost=1.05 rows=1) (actual time=0.0265..0.0762 rows=8 loops=1)
+                                -> Table scan on cs  (cost=1.05 rows=8) (actual time=0.0249..0.0562 rows=8 loops=1)
+                            -> Index lookup on cur using <auto_key0> (source_id=cs.id, rn=1)  (cost=0.35..7.08 rows=20.2) (actual time=5.12..5.26 rows=124 loops=8)
+                                -> Materialize  (cost=0..0 rows=0) (actual time=40.9..40.9 rows=1986 loops=1)
+                                    -> Window aggregate: row_number() OVER (PARTITION BY ph.course_id,ph.source_id ORDER BY ph.collected_at desc,ph.id desc )   (actual ti
+                                        -> Sort: ph.course_id, ph.source_id, ph.collected_at DESC, ph.id DESC  (cost=1025 rows=2023) (actual time=34.6..34.8 rows=1986 loo
+                                            -> Index range scan on ph using idx_price_history_course_time over (course_id = 1 AND '2026-12-03 12:19:39' <= collected_at <=
+                        -> Select #3 (subquery in projection; dependent)
+                            -> Limit: 1 row(s)  (cost=43.4 rows=1) (actual time=0.406..0.406 rows=0.988 loops=991)
+                                -> Sort: b.collected_at DESC, b.id DESC, limit input to 1 row(s) per chunk  (cost=43.4 rows=166) (actual time=0.406..0.406 rows=0.988 loop
+                                    -> Index lookup on b using idx_price_history_course_source_time_id (course_id=cur.course_id, source_id=cur.source_id), with index cond
+
