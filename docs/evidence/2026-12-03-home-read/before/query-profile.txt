@@ -1,0 +1,37 @@
+### list http=0.085158s
+      55.7ms examined=2258    sent=20    SELECT c.id, c.name, c.region, c.course_type, c.membership_type, c.holes, c.active, c.crea
+       0.4ms examined=684     sent=1     SELECT COUNT(*) FROM membership_course c WHERE c.active = true AND (null IS NULL OR c.name
+       2.4ms examined=20      sent=20    SELECT representative.id, representative.course_id, representative.source_id, representati
+       2.2ms examined=244     sent=62    SELECT ph.course_id, cs.name, ph.price, ph.collected_at FROM ( SELECT ph.course_id, ph.sou
+  DB total 60.7ms
+### summary http=0.232732s
+       0.7ms examined=684     sent=684   select mc1_0.id,mc1_0.active,mc1_0.course_type,mc1_0.created_at,mc1_0.holes,mc1_0.latest_p
+      16.9ms examined=1001    sent=1     select count(distinct ph1_0.course_id) from price_history ph1_0 join crawl_source s1_0 on 
+      56.3ms examined=557     sent=557   SELECT representative.id, representative.course_id, representative.source_id, representati
+        67ms examined=555     sent=555   SELECT representative.id, representative.course_id, representative.source_id, representati
+      57.8ms examined=2002    sent=997   SELECT ph.course_id, cs.name, ph.price, ph.collected_at FROM ( SELECT ph.course_id, ph.sou
+  DB total 198.7ms
+### ranking_gain http=0.235496s
+     111.5ms examined=2560    sent=20    SELECT ranked.course_id, ranked.name, ranked.region, ranked.course_type, ranked.membership
+     111.9ms examined=2540    sent=1     SELECT COUNT(*) FROM ( SELECT c.id, ROUND((current_price.price - base.price) * 100.0 / bas
+  DB total 223.4ms
+### source_comparison http=0.068684s
+       0.5ms examined=684     sent=684   select mc1_0.id,mc1_0.active,mc1_0.course_type,mc1_0.created_at,mc1_0.holes,mc1_0.latest_p
+      50.9ms examined=2002    sent=997   SELECT ph.course_id, cs.name, ph.price, ph.collected_at FROM ( SELECT ph.course_id, ph.sou
+  DB total 51.4ms
+### detail http=0.024102s
+       1.2ms examined=1       sent=1     select mc1_0.id,mc1_0.active,mc1_0.course_type,mc1_0.created_at,mc1_0.holes,mc1_0.latest_p
+       0.4ms examined=5       sent=5     SELECT ph.id, ph.course_id, ph.source_id, ph.price, ph.collected_at, ph.collect_run_id FRO
+       0.1ms examined=1       sent=1     select cs1_0.id,cs1_0.active,cs1_0.allow_new_courses,cs1_0.base_url,cs1_0.crawl_type,cs1_0
+       0.1ms examined=0       sent=0     select csm1_0.id,csm1_0.course_id,csm1_0.source_id,csm1_0.source_key from course_source_ma
+       0.1ms examined=1       sent=1     select cs1_0.id,cs1_0.active,cs1_0.allow_new_courses,cs1_0.base_url,cs1_0.crawl_type,cs1_0
+       0.1ms examined=1       sent=1     select csm1_0.id,csm1_0.course_id,csm1_0.source_id,csm1_0.source_key from course_source_ma
+       0.1ms examined=1       sent=1     select cs1_0.id,cs1_0.active,cs1_0.allow_new_courses,cs1_0.base_url,cs1_0.crawl_type,cs1_0
+       0.1ms examined=0       sent=0     select csm1_0.id,csm1_0.course_id,csm1_0.source_id,csm1_0.source_key from course_source_ma
+       0.1ms examined=1       sent=1     select cs1_0.id,cs1_0.active,cs1_0.allow_new_courses,cs1_0.base_url,cs1_0.crawl_type,cs1_0
+       0.1ms examined=0       sent=0     select csm1_0.id,csm1_0.course_id,csm1_0.source_id,csm1_0.source_key from course_source_ma
+       0.1ms examined=1       sent=1     select cs1_0.id,cs1_0.active,cs1_0.allow_new_courses,cs1_0.base_url,cs1_0.crawl_type,cs1_0
+       1.1ms examined=0       sent=0     select csm1_0.id,csm1_0.course_id,csm1_0.source_id,csm1_0.source_key from course_source_ma
+       0.4ms examined=1       sent=1     SELECT representative.id, representative.course_id, representative.source_id, representati
+       0.1ms examined=0       sent=0     select ci1_0.id,ci1_0.address,ci1_0.caddie_fee,ci1_0.cart_fee,ci1_0.course_id,ci1_0.course
+  DB total 4.1ms

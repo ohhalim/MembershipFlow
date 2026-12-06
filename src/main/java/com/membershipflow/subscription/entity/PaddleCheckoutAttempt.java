@@ -1,5 +1,6 @@
 package com.membershipflow.subscription.entity;
 
+import com.membershipflow.attendance.entity.Coupon;
 import com.membershipflow.member.entity.Member;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -34,6 +35,10 @@ public class PaddleCheckoutAttempt {
     @JoinColumn(name = "plan_id", nullable = false)
     private SubscriptionPlan plan;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "coupon_id")
+    private Coupon coupon;
+
     @Column(name = "external_transaction_id", unique = true, length = 64)
     private String externalTransactionId;
 
@@ -63,6 +68,20 @@ public class PaddleCheckoutAttempt {
         this.updatedAt = now;
     }
 
+    public void applyCoupon(Coupon coupon) {
+        this.coupon = coupon;
+        this.updatedAt = LocalDateTime.now();
+    }
+
+    public Integer couponDiscountRate() {
+        return coupon == null ? null : coupon.getDiscountRate();
+    }
+
+    public int expectedAmount() {
+        int price = plan.getPrice();
+        return coupon == null ? price : price - coupon.discountAmount(price);
+    }
+
     public void attachTransaction(String transactionId) {
         this.externalTransactionId = transactionId;
         this.updatedAt = LocalDateTime.now();
@@ -75,6 +94,9 @@ public class PaddleCheckoutAttempt {
     public void complete(LocalDateTime completedAt) {
         this.status = PaddleCheckoutAttemptStatus.COMPLETED;
         this.completedAt = completedAt;
+        if (coupon != null) {
+            coupon.use(completedAt);
+        }
         this.updatedAt = LocalDateTime.now();
     }
 

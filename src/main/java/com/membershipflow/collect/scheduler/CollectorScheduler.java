@@ -17,7 +17,7 @@ public class CollectorScheduler {
     @Scheduled(cron = "0 0 7 * * *")
     public void scheduledCollect() {
         log.info("수집 스케줄러 시작");
-        collectService.collectAll();
+        collectService.collectAllWithRetry();
         log.info("수집 스케줄러 완료");
     }
 }

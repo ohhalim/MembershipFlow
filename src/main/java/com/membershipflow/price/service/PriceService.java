@@ -5,6 +5,7 @@ import com.membershipflow.common.exception.ErrorCode;
 import com.membershipflow.course.entity.MembershipCourse;
 import com.membershipflow.course.repository.MembershipCourseRepository;
 import com.membershipflow.price.dto.LatestSourcePriceResponse;
+import com.membershipflow.price.dto.PriceChange;
 import com.membershipflow.price.dto.PriceChartResponse;
 import com.membershipflow.price.dto.PricePointDto;
 import com.membershipflow.price.entity.PriceHistory;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -26,6 +28,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class PriceService {
+
+    private static final long MIN_BASE_SEARCH_DAYS = 7;
 
     private final MembershipCourseRepository courseRepository;
     private final PriceHistoryRepository priceHistoryRepository;
@@ -108,20 +112,6 @@ public class PriceService {
                 .collect(Collectors.toMap(ph -> ph.getCourse().getId(), ph -> ph));
     }
 
-    public Map<Long, PriceHistory> get7dBasePriceBatch(List<Long> courseIds) {
-        LocalDateTime now    = LocalDateTime.now();
-        LocalDateTime base   = now.minusDays(7);
-        LocalDateTime window = base.minusDays(3);   // ±3일 fallback
-        return priceHistoryRepository.findNearestToBatchByTime(courseIds, base, window, now).stream()
-                .collect(Collectors.toMap(ph -> ph.getCourse().getId(), ph -> ph));
-    }
-
-    // 랭킹용 현재가/기준가 배치
-    public Map<Long, PriceHistory> getCurrentPriceBatch(List<Long> courseIds) {
-        return priceHistoryRepository.findCurrentPriceForRanking(courseIds).stream()
-                .collect(Collectors.toMap(ph -> ph.getCourse().getId(), ph -> ph));
-    }
-
     // (courseId, sourceName, price) 행 목록 — 목록 거래소별 가격 표시용
     public List<Object[]> getLatestPerSourceRows(List<Long> courseIds) {
         return priceHistoryRepository.findLatestPerSourceByCourseIds(courseIds);
@@ -131,13 +121,25 @@ public class PriceService {
         return priceHistoryRepository.countCoursesUpdatedSince(since);
     }
 
-    public Map<Long, PriceHistory> getBasePriceBatch(List<Long> courseIds, LocalDateTime baseTime) {
-        long periodDays = java.time.temporal.ChronoUnit.DAYS.between(baseTime, LocalDateTime.now());
-        long windowDays = Math.max(7, periodDays);
-        LocalDateTime from = baseTime.minusDays(windowDays);
-        LocalDateTime to   = baseTime.plusDays(windowDays);
-        return priceHistoryRepository.findBasePriceForRanking(courseIds, baseTime, from, to).stream()
-                .collect(Collectors.toMap(ph -> ph.getCourse().getId(), ph -> ph));
+    public Map<Long, PriceChange> getPriceChanges(List<Long> courseIds, Duration period) {
+        if (courseIds.isEmpty()) return Map.of();
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime baseTime = now.minus(period);
+        LocalDateTime baseFrom = baseTime.minusDays(Math.max(MIN_BASE_SEARCH_DAYS, period.toDays()));
+        return priceHistoryRepository.findCommonSourcePricesBetween(
+                        courseIds, baseTime, baseFrom,
+                        now.minus(PriceHistoryRepository.CURRENT_PRICE_WINDOW), now)
+                .stream()
+                .map(PriceService::toPriceChange)
+                .collect(Collectors.toMap(PriceChange::courseId, change -> change));
+    }
+
+    private static PriceChange toPriceChange(Object[] row) {
+        return new PriceChange(
+                ((Number) row[0]).longValue(),
+                ((Number) row[1]).longValue(),
+                ((Number) row[2]).longValue(),
+                row[3] == null ? null : new BigDecimal(row[3].toString()));
     }
 
     private PricePointDto toPoint(Object[] row) {

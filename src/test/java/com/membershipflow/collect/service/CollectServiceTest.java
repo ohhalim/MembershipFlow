@@ -34,8 +34,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.InOrder;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.net.UnknownHostException;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -46,7 +51,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class CollectServiceTest {
 
     @Mock CrawlSourceRepository      crawlSourceRepository;
@@ -63,8 +68,10 @@ class CollectServiceTest {
     @Mock DongaHistoryCollector       dongaHistoryCollector;
     @Mock DongaInfoCollector          dongaInfoCollector;
     @Mock BatchHeartbeatService       batchHeartbeatService;
+    @Mock org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     CollectPersistenceService persistenceService;
+    RecordingRetryPolicy retryPolicy;
     CollectService collectService;
     io.micrometer.core.instrument.simple.SimpleMeterRegistry meterRegistry;
 
@@ -81,16 +88,8 @@ class CollectServiceTest {
                 priceHistoryRepository,
                 courseSourceMappingRepository);
         meterRegistry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
-        collectService = new CollectService(
-                crawlSourceRepository,
-                collectorRegistry,
-                alertService,
-                anomalyDetectionService,
-                dongaHistoryCollector,
-                dongaInfoCollector,
-                persistenceService,
-                meterRegistry,
-                batchHeartbeatService);
+        retryPolicy = new RecordingRetryPolicy(List.of(Duration.ofMinutes(1), Duration.ofMinutes(5)), true);
+        collectService = newCollectService(retryPolicy, meterRegistry);
         collectService.registerMetrics();
 
         source = CrawlSource.builder()
@@ -424,6 +423,7 @@ class CollectServiceTest {
         CollectRun savedRun = runCaptor.getValue();
         assertThat(savedRun.getStatus()).isEqualTo(CollectStatus.FAIL);
         then(alertService).should(never()).checkAndNotify();
+        then(eventPublisher).should(never()).publishEvent(any());
     }
 
     @Test
@@ -440,6 +440,121 @@ class CollectServiceTest {
         // then
         assertThat(run.getStatus()).isEqualTo(CollectStatus.FAIL);
         then(alertService).should(never()).checkAndNotify();
+        then(eventPublisher).should(never()).publishEvent(any());
+    }
+
+    @Test
+    @DisplayName("출처 수집 결과 저장이 끝나면 가격 갱신 이벤트를 발행한다")
+    void collectOne_saved_publishesPriceDataUpdatedEvent() {
+        given(collector.collect()).willReturn(List.of());
+        given(collectRunRepository.save(any())).willReturn(run);
+
+        collectService.collectOne(source, collector);
+
+        then(eventPublisher).should().publishEvent(
+                new com.membershipflow.price.event.PriceDataUpdatedEvent("동부회원권"));
+    }
+
+    @Test
+    @DisplayName("동아 과거 시세 저장이 끝나면 가격 갱신 이벤트를 발행한다")
+    void collectHistory_saved_publishesPriceDataUpdatedEvent() {
+        CrawlSource donga = CrawlSource.builder()
+                .name("동아골프").baseUrl("https://www.dongagolf.co.kr")
+                .crawlType(CrawlType.JSOUP).active(true)
+                .build();
+        given(crawlSourceRepository.findByName("동아골프")).willReturn(Optional.of(donga));
+        given(dongaHistoryCollector.collectAll()).willReturn(List.of());
+
+        collectService.collectHistory();
+
+        then(eventPublisher).should().publishEvent(
+                new com.membershipflow.price.event.PriceDataUpdatedEvent("동아골프"));
+    }
+
+    @Test
+    @DisplayName("정기 수집에서 DNS 조회 실패로 실패한 출처는 1분 뒤 다시 수집하고, 성공하면 ERROR를 남기지 않는다")
+    void collectAllWithRetry_networkFailureThenSuccess_retriesWithoutError(CapturedOutput output) {
+        given(crawlSourceRepository.findAllByActiveTrue()).willReturn(List.of(source));
+        given(collectorRegistry.find("동부회원권")).willReturn(Optional.of(collector));
+        given(collector.collect())
+                .willThrow(dnsFailure())
+                .willReturn(List.of());
+        given(collectRunRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        collectService.collectAllWithRetry();
+
+        then(collector).should(org.mockito.Mockito.times(2)).collect();
+        assertThat(retryPolicy.waited).containsExactly(Duration.ofMinutes(1));
+        assertThat(savedRunStatuses()).containsExactly(CollectStatus.FAIL, CollectStatus.SUCCESS);
+        then(alertService).should().checkAndNotify();
+        then(anomalyDetectionService).should().checkPriceOutliers();
+        assertThat(output).contains("네트워크 오류로 다시 시도 예정", "UnknownHostException: www.dbm-market.co.kr");
+        assertThat(output).doesNotContain("수집 실패: ");
+    }
+
+    @Test
+    @DisplayName("재시도까지 모두 네트워크 오류면 마지막 실패만 ERROR로 남기고 이상치 탐지는 재시도 뒤에 한 번 실행한다")
+    void collectAllWithRetry_networkFailureEveryTime_logsErrorOnlyOnLastAttempt(CapturedOutput output) {
+        given(crawlSourceRepository.findAllByActiveTrue()).willReturn(List.of(source));
+        given(collectorRegistry.find("동부회원권")).willReturn(Optional.of(collector));
+        given(collector.collect()).willThrow(dnsFailure());
+        given(collectRunRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        collectService.collectAllWithRetry();
+
+        then(collector).should(org.mockito.Mockito.times(3)).collect();
+        assertThat(retryPolicy.waited).containsExactly(Duration.ofMinutes(1), Duration.ofMinutes(5));
+        assertThat(savedRunStatuses()).containsExactly(CollectStatus.FAIL, CollectStatus.FAIL, CollectStatus.FAIL);
+        assertThat(output.getOut().split("수집 실패: ", -1)).hasSize(2);
+        InOrder order = inOrder(collector, anomalyDetectionService);
+        order.verify(collector, org.mockito.Mockito.times(3)).collect();
+        order.verify(anomalyDetectionService).checkPriceOutliers();
+    }
+
+    @Test
+    @DisplayName("네트워크 오류가 아닌 수집 실패는 다시 시도하지 않고 바로 ERROR로 남긴다")
+    void collectAllWithRetry_parseFailure_doesNotRetry(CapturedOutput output) {
+        given(crawlSourceRepository.findAllByActiveTrue()).willReturn(List.of(source));
+        given(collectorRegistry.find("동부회원권")).willReturn(Optional.of(collector));
+        given(collector.collect()).willThrow(new CollectException("동부회원권 파싱 실패: 행 없음"));
+        given(collectRunRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        collectService.collectAllWithRetry();
+
+        then(collector).should().collect();
+        assertThat(retryPolicy.waited).isEmpty();
+        assertThat(output).contains("수집 실패: 동부회원권 파싱 실패: 행 없음");
+    }
+
+    @Test
+    @DisplayName("수동 수집은 네트워크 오류여도 다시 시도하지 않고 바로 ERROR로 남긴다")
+    void collectAll_networkFailure_doesNotRetry(CapturedOutput output) {
+        given(crawlSourceRepository.findAllByActiveTrue()).willReturn(List.of(source));
+        given(collectorRegistry.find("동부회원권")).willReturn(Optional.of(collector));
+        given(collector.collect()).willThrow(dnsFailure());
+        given(collectRunRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        collectService.collectAll();
+
+        then(collector).should().collect();
+        assertThat(retryPolicy.waited).isEmpty();
+        assertThat(output).contains("수집 실패: 동부회원권 HTML 요청 실패");
+    }
+
+    @Test
+    @DisplayName("재시도 대기가 중단되면 남은 출처를 ERROR로 남기고 더 시도하지 않는다")
+    void collectAllWithRetry_waitInterrupted_logsRemainingSources(CapturedOutput output) {
+        RecordingRetryPolicy interrupted = new RecordingRetryPolicy(List.of(Duration.ofMinutes(1)), false);
+        CollectService service = newCollectService(interrupted, meterRegistry);
+        given(crawlSourceRepository.findAllByActiveTrue()).willReturn(List.of(source));
+        given(collectorRegistry.find("동부회원권")).willReturn(Optional.of(collector));
+        given(collector.collect()).willThrow(dnsFailure());
+        given(collectRunRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        service.collectAllWithRetry();
+
+        then(collector).should().collect();
+        assertThat(output).contains("수집 재시도 대기 중단으로 미수집 출처 남음: [동부회원권]");
     }
 
     private DongaInfoCollector.CollectedCourseInfo sampleInfo(String courseName, String address) {
@@ -627,16 +742,7 @@ class CollectServiceTest {
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
         given(batchHeartbeatService.lastSuccessEpochSeconds(
                 BatchHeartbeatService.COLLECT_BATCH)).willReturn(persisted);
-        CollectService restored = new CollectService(
-                crawlSourceRepository,
-                collectorRegistry,
-                alertService,
-                anomalyDetectionService,
-                dongaHistoryCollector,
-                dongaInfoCollector,
-                persistenceService,
-                restoredRegistry,
-                batchHeartbeatService);
+        CollectService restored = newCollectService(retryPolicy, restoredRegistry);
 
         // when
         restored.registerMetrics();
@@ -644,5 +750,55 @@ class CollectServiceTest {
         // then
         assertThat(restoredRegistry.get("collect_last_run_timestamp_seconds").gauge().value())
                 .isEqualTo(persisted);
+    }
+
+    private CollectService newCollectService(CollectRetryPolicy policy,
+                                             io.micrometer.core.instrument.MeterRegistry registry) {
+        return new CollectService(
+                crawlSourceRepository,
+                collectorRegistry,
+                alertService,
+                anomalyDetectionService,
+                dongaHistoryCollector,
+                dongaInfoCollector,
+                persistenceService,
+                registry,
+                batchHeartbeatService,
+                policy,
+                eventPublisher);
+    }
+
+    private static CollectException dnsFailure() {
+        return new CollectException("동부회원권 HTML 요청 실패",
+                new UnknownHostException("www.dbm-market.co.kr"));
+    }
+
+    private List<CollectStatus> savedRunStatuses() {
+        ArgumentCaptor<CollectRun> captor = ArgumentCaptor.captor();
+        then(collectRunRepository).should(org.mockito.Mockito.atLeastOnce()).save(captor.capture());
+        List<CollectRun> distinct = new ArrayList<>();
+        for (CollectRun saved : captor.getAllValues()) {
+            if (distinct.stream().noneMatch(existing -> existing == saved)) {
+                distinct.add(saved);
+            }
+        }
+        return distinct.stream().map(CollectRun::getStatus).toList();
+    }
+
+    static class RecordingRetryPolicy extends CollectRetryPolicy {
+
+        final List<Duration> waited = new ArrayList<>();
+        private final boolean completes;
+
+        RecordingRetryPolicy(List<Duration> delays, boolean completes) {
+            super(delays);
+            this.completes = completes;
+        }
+
+        @Override
+        public boolean await(Duration delay) {
+            waited.add(delay);
+            return completes;
+        }
     }
 }

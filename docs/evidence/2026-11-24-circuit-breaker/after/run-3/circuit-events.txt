@@ -1,0 +1,3 @@
+2026-11-30T13:27:45.779+09:00 ERROR 78985 --- [MembershipFlow] [io-8081-exec-19] c.m.s.client.PaddlePaymentsClient        : Paddle 거래 생성 서킷 열림: failureRate=100.0, slowCallRate=100.0
+2026-11-30T13:28:16.270+09:00  WARN 78985 --- [MembershipFlow] [nio-8081-exec-7] c.m.s.client.PaddlePaymentsClient        : Paddle 거래 생성 서킷 상태 변경: State transition from OPEN to HALF_OPEN
+2026-11-30T13:28:31.769+09:00  WARN 78985 --- [MembershipFlow] [nio-8081-exec-4] c.m.s.client.PaddlePaymentsClient        : Paddle 거래 생성 서킷 상태 변경: State transition from HALF_OPEN to OPEN

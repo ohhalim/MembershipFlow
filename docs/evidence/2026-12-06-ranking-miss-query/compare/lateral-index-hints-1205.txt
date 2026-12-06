@@ -1,0 +1,8 @@
+V1-base 1d SAME total[actual time=137..137] b: Index lookup on b using idx_price_history_course_source_time_id (course_id=cur.course_id, source_id=cur.source
+V1-base 90d SAME total[actual time=215..215] b: Index lookup on b using idx_price_history_course_source_time_id (course_id=cur.course_id, source_id=cur.source
+V2-force 1d SAME total[actual time=132..132] b: Index lookup on b using idx_price_history_course_source_time_id (course_id=cur.course_id, source_id=cur.source
+V2-force 90d SAME total[actual time=223..223] b: Index lookup on b using idx_price_history_course_source_time_id (course_id=cur.course_id, source_id=cur.source
+V3-fullkey 1d SAME total[actual time=189..190] b: Index lookup on b using idx_price_history_course_source_time_id (course_id=cur.course_id, source_id=cur.source
+V3-fullkey 90d SAME total[actual time=187..187] b: Index lookup on b using idx_price_history_course_source_time_id (course_id=cur.course_id, source_id=cur.source
+V4-force-fullkey 1d SAME total[actual time=165..165] b: Index lookup on b using idx_price_history_course_source_time_id (course_id=cur.course_id, source_id=cur.source
+V4-force-fullkey 90d SAME total[actual time=184..184] b: Index lookup on b using idx_price_history_course_source_time_id (course_id=cur.course_id, source_id=cur.source

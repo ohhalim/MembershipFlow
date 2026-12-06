@@ -62,4 +62,34 @@ class MembershipTypeMapperTest {
         // then
         assertThat(result).isEqualTo(MembershipType.REGULAR);
     }
+
+    @ParameterizedTest(name = "''{0}'' → {1}")
+    @CsvSource({
+            "프리빌리지,          프리빌리지",
+            "프리빌리지(개인),    프리빌리지",
+            "플러스,              플러스",
+            "주중가족,            주중가족",
+            "주중가족(분5000),    주중가족",
+            "'주중가족 분5000',   주중가족",
+            "주중개인,            주중개인",
+            "'주중개인 분3000',   주중개인",
+    })
+    @DisplayName("구분 칸의 상품명은 코스명에 붙일 상품명으로 추출된다")
+    void productRaw_extractsProductName(String raw, String expected) {
+        assertThat(MembershipTypeMapper.productName(raw)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest(name = "''{0}'' → 상품명 없음")
+    @ValueSource(strings = {"일반", "일반(개인)", "일반 분13000", "VIP(분13000)", "주중", "주중(남자)", "가족분담금", "골프텔(분3900)", ""})
+    @DisplayName("회원권 종류와 분담금 표기만 있는 구분 칸은 상품명이 없다")
+    void typeOnlyRaw_hasNoProductName(String raw) {
+        assertThat(MembershipTypeMapper.productName(raw)).isNull();
+    }
+
+    @NullSource
+    @ParameterizedTest
+    @DisplayName("null 구분 칸은 상품명이 없다")
+    void nullRaw_hasNoProductName(String raw) {
+        assertThat(MembershipTypeMapper.productName(raw)).isNull();
+    }
 }

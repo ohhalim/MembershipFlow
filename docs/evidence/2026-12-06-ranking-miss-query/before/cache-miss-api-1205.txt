@@ -1,0 +1,29 @@
+== period=1d curl(http,total s)=200 0.270306  server_ms=260
+   sql x2  db_ms=0.5  rows_exam=0 rows_sent=0  SET `autocommit` = ?
+   sql x1  db_ms=0.1  rows_exam=0 rows_sent=0  COMMIT
+   sql x1  db_ms=0.1  rows_exam=0 rows_sent=0  SET SESSION TRANSACTION READ ONLY
+   sql x1  db_ms=0.1  rows_exam=0 rows_sent=0  SET SESSION TRANSACTION READ WRITE
+   sql x1  db_ms=1.5  rows_exam=684 rows_sent=458  SELECT `mc1_0` . `id` , `mc1_0` . `active` , `mc1_0` . `course_type` ,
+   sql x1  db_ms=233.8  rows_exam=2977 rows_sent=421  SELECT `cur` . `course_id` , MIN ( `cur` . `price` ) AS `current_price
+== period=7d curl(http,total s)=200 0.249701  server_ms=242
+   sql x2  db_ms=0.2  rows_exam=0 rows_sent=0  SET `autocommit` = ?
+   sql x1  db_ms=0.1  rows_exam=0 rows_sent=0  COMMIT
+   sql x1  db_ms=0.1  rows_exam=0 rows_sent=0  SET SESSION TRANSACTION READ ONLY
+   sql x1  db_ms=0.1  rows_exam=0 rows_sent=0  SET SESSION TRANSACTION READ WRITE
+   sql x1  db_ms=1.6  rows_exam=684 rows_sent=458  SELECT `mc1_0` . `id` , `mc1_0` . `active` , `mc1_0` . `course_type` ,
+   sql x1  db_ms=225.5  rows_exam=2965 rows_sent=419  SELECT `cur` . `course_id` , MIN ( `cur` . `price` ) AS `current_price
+== period=30d curl(http,total s)=200 0.316593  server_ms=310
+   sql x2  db_ms=0.5  rows_exam=0 rows_sent=0  SET `autocommit` = ?
+   sql x1  db_ms=0.1  rows_exam=0 rows_sent=0  COMMIT
+   sql x1  db_ms=0.2  rows_exam=0 rows_sent=0  SET SESSION TRANSACTION READ ONLY
+   sql x1  db_ms=0.1  rows_exam=0 rows_sent=0  SET SESSION TRANSACTION READ WRITE
+   sql x1  db_ms=1.4  rows_exam=684 rows_sent=458  SELECT `mc1_0` . `id` , `mc1_0` . `active` , `mc1_0` . `course_type` ,
+   sql x1  db_ms=296.8  rows_exam=2965 rows_sent=419  SELECT `cur` . `course_id` , MIN ( `cur` . `price` ) AS `current_price
+== period=90d curl(http,total s)=200 0.660079  server_ms=653
+   sql x2  db_ms=0.1  rows_exam=0 rows_sent=0  SET `autocommit` = ?
+   sql x1  db_ms=0.1  rows_exam=0 rows_sent=0  COMMIT
+   sql x1  db_ms=0.1  rows_exam=0 rows_sent=0  SET SESSION TRANSACTION READ ONLY
+   sql x1  db_ms=0.1  rows_exam=0 rows_sent=0  SET SESSION TRANSACTION READ WRITE
+   sql x1  db_ms=1.4  rows_exam=684 rows_sent=458  SELECT `mc1_0` . `id` , `mc1_0` . `active` , `mc1_0` . `course_type` ,
+   sql x1  db_ms=641.0  rows_exam=2965 rows_sent=419  SELECT `cur` . `course_id` , MIN ( `cur` . `price` ) AS `current_price
+== period=90d curl(http,total s)=200 0.007589  server_ms=1
