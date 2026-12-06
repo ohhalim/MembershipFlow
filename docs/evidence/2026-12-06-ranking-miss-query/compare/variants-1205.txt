@@ -1,0 +1,10 @@
+1d | ref= 181..181/192..192/185..185 | v0= 72.7..72.7/73.4..73.5/56.6..56.6 | v1= 129..129/129..129/130..130 | v6= 515..515/461..461/460..460
+7d | ref= 180..180/179..179/179..179 | v0= 38.5..38.6/39.1..39.1/38.9..38.9 | v1= 129..129/131..131/129..129 | v6= 460..460/470..470/461..461
+30d | ref= 264..264/265..265/265..265 | v0= 111..111/105..105/106..106 | v1= 153..153/155..155/165..165 | v6= 471..471/465..465/450..450
+90d | ref= 437..437/481..481/446..446 | v0= 304..304/300..300/299..299 | v1= 212..212/212..212/212..212 | v6= 495..495/489..489/546..546
+===== v6 90d plan (g part)
+                                                -> Table scan on g  (cost=644..659 rows=971) (actual time=8.52..8.66 rows=1040 loops=1)
+                                                            -> Covering index skip scan for grouping on price_history using idx_price_history_course_source_time_id over ('2026-06-08 12:20:28
+                                            -> Covering index lookup on t using idx_price_history_course_time_source_id (course_id=g.course_id, collected_at=g.`at`, source_id=g.source_id)  (
+                                                -> Index range scan on ph using idx_price_history_course_time over (course_id = 1 AND '2026-12-03 12:20:28' <= collected_at <= '2026-12-05 12:
+                    -> Single-row index lookup on p using PRIMARY (id=`last`.id)  (cost=0.0741 rows=1) (actual time=94.3e-6..120e-6 rows=1 loops=1.03e+6)

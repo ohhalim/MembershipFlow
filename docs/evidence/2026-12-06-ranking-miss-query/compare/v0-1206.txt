@@ -1,0 +1,48 @@
+mysql 8.0.46
+active courses 458, now(KST) 2026-12-06 17:27:27, price_history 184240 rows
+== 결과 비교와 실행 시간(ms, EXPLAIN ANALYZE 최상위 actual time, 3회)
+1d 행 현행=421 변경=421 결과=같음 | 현행 178..178/178..178/178..178 | 변경 38.8..38.8/38.4..38.4/38.4..38.4
+7d 행 현행=419 변경=419 결과=같음 | 현행 176..176/176..176/175..175 | 변경 38.2..38.2/37.7..37.7/38.8..38.9
+30d 행 현행=419 변경=419 결과=같음 | 현행 266..266/268..268/263..263 | 변경 105..105/109..109/109..109
+90d 행 현행=419 변경=419 결과=같음 | 현행 432..432/459..459/433..433 | 변경 299..299/300..300/365..365
+== 변경 후 실행 계획 1d
+-> Sort: cur.course_id  (actual time=37.9..37.9 rows=421 loops=1)
+    -> Table scan on <temporary>  (actual time=37.8..37.8 rows=421 loops=1)
+        -> Aggregate using temporary table  (actual time=37.8..37.8 rows=421 loops=1)
+            -> Nested loop inner join  (cost=70.1 rows=0) (actual time=35.4..37.4 rows=991 loops=1)
+                -> Nested loop inner join  (cost=12.9 rows=3.37) (actual time=8.1..8.68 rows=991 loops=1)
+                    -> Filter: (cs.`active` = true)  (cost=1.05 rows=1) (actual time=0.0191..0.0429 rows=8 loops=1)
+                        -> Table scan on cs  (cost=1.05 rows=8) (actual time=0.0176..0.0384 rows=8 loops=1)
+                    -> Filter: (cur.rn = 1)  (cost=2.6..8.77 rows=3.37) (actual time=1.01..1.07 rows=124 loops=8)
+                        -> Index lookup on cur using <auto_key2> (source_id=cs.id)  (cost=0.26..8.77 rows=33.7) (actual time=1.01..1.06 rows=248 loops=8)
+                            -> Materialize  (cost=0..0 rows=0) (actual time=8.07..8.07 rows=1986 loops=1)
+                                -> Window aggregate: row_number() OVER (PARTITION BY ph.course_id,ph.source_id ORDER BY ph.collected_at desc,ph.id desc )   (actual time=6.27..6.94 rows=1986 loops=1)
+                                    -> Sort: ph.course_id, ph.source_id, ph.collected_at DESC, ph.id DESC  (cost=1025 rows=2023) (actual time=6.26..6.37 rows=1986 loops=1)
+                                        -> Index range scan on ph using idx_price_history_course_time over (course_id = 1 AND '2026-12-04 17:27:27' <= collected_at <= '2026-12-06 17:27:27') OR (course_id = 2 AND '2026-12-04 17:27:27' <= col
+                -> Index lookup on bas using <auto_key0> (course_id=cur.course_id, source_id=cs.id, rn=1)  (cost=0.28..19 rows=67.9) (actual time=0.0286..0.0288 rows=1 loops=991)
+                    -> Materialize  (cost=0..0 rows=0) (actual time=27.3..27.3 rows=6755 loops=1)
+                        -> Window aggregate: row_number() OVER (PARTITION BY ph.course_id,ph.source_id ORDER BY ph.collected_at desc,ph.id desc )   (actual time=18.6..21 rows=6755 loops=1)
+                            -> Sort: ph.course_id, ph.source_id, ph.collected_at DESC, ph.id DESC  (cost=3170 rows=6790) (actual time=18.6..19 rows=6755 loops=1)
+                                -> Index range scan on ph using idx_price_history_course_time over (course_id = 1 AND '2026-11-28 17:27:27' <= collected_at <= '2026-12-05 17:27:27') OR (course_id = 2 AND '2026-11-28 17:27:27' <= collected_a
+
+== 변경 후 실행 계획 90d
+-> Sort: cur.course_id  (actual time=302..302 rows=419 loops=1)
+    -> Table scan on <temporary>  (actual time=302..302 rows=419 loops=1)
+        -> Aggregate using temporary table  (actual time=302..302 rows=419 loops=1)
+            -> Nested loop inner join  (cost=599 rows=0) (actual time=298..302 rows=979 loops=1)
+                -> Nested loop inner join  (cost=12.9 rows=3.37) (actual time=8.3..8.95 rows=991 loops=1)
+                    -> Filter: (cs.`active` = true)  (cost=1.05 rows=1) (actual time=0.0188..0.0498 rows=8 loops=1)
+                        -> Table scan on cs  (cost=1.05 rows=8) (actual time=0.0174..0.0456 rows=8 loops=1)
+                    -> Filter: (cur.rn = 1)  (cost=2.6..8.77 rows=3.37) (actual time=1.04..1.11 rows=124 loops=8)
+                        -> Index lookup on cur using <auto_key2> (source_id=cs.id)  (cost=0.26..8.77 rows=33.7) (actual time=1.04..1.09 rows=248 loops=8)
+                            -> Materialize  (cost=0..0 rows=0) (actual time=8.27..8.27 rows=1986 loops=1)
+                                -> Window aggregate: row_number() OVER (PARTITION BY ph.course_id,ph.source_id ORDER BY ph.collected_at desc,ph.id desc )   (actual time=6.43..7.13 rows=1986 loops=1)
+                                    -> Sort: ph.course_id, ph.source_id, ph.collected_at DESC, ph.id DESC  (cost=1025 rows=2023) (actual time=6.42..6.52 rows=1986 loops=1)
+                                        -> Index range scan on ph using idx_price_history_course_time over (course_id = 1 AND '2026-12-04 17:27:27' <= collected_at <= '2026-12-06 17:27:27') OR (course_id = 2 AND '2026-12-04 17:27:27' <= col
+                -> Index lookup on bas using <auto_key0> (course_id=cur.course_id, source_id=cs.id, rn=1)  (cost=0.28..194 rows=695) (actual time=0.295..0.295 rows=0.988 loops=991)
+                    -> Materialize  (cost=0..0 rows=0) (actual time=290..290 rows=69507 loops=1)
+                        -> Window aggregate: row_number() OVER (PARTITION BY ph.course_id,ph.source_id ORDER BY ph.collected_at desc,ph.id desc )   (actual time=172..197 rows=69507 loops=1)
+                            -> Sort: ph.course_id, ph.source_id, ph.collected_at DESC, ph.id DESC  (cost=18716 rows=185161) (actual time=172..176 rows=69507 loops=1)
+                                -> Filter: ((ph.course_id in (1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,63,6
+                                    -> Table scan on ph  (cost=18716 rows=185161) (actual time=0.678..57.3 rows=184240 loops=1)
+
