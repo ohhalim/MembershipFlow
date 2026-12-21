@@ -31,6 +31,9 @@ class Settings(BaseSettings):
         default_factory=lambda: ["gemini-3.6-flash", "gemini-2.5-flash"],
         validation_alias=AliasChoices("AI_LLM_FALLBACK_MODELS", "LLM_FALLBACK_MODELS"),
     )
+    agent_llm_model: str = "gemini-2.5-flash"
+    agent_daily_limit: int = Field(default=30, ge=1)
+    agent_max_steps: int = Field(default=6, ge=1)
     elasticsearch_url: str = "http://localhost:9208"
     elasticsearch_username: str = "elastic"
     elasticsearch_password: str = "local-only-dev-password"
