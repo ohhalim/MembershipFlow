@@ -6,10 +6,12 @@ import com.membershipflow.subscription.service.SubscriptionService;
 import com.membershipflow.watchlist.dto.AlertResponse;
 import com.membershipflow.watchlist.entity.AlertLog;
 import com.membershipflow.watchlist.entity.Watchlist;
+import com.membershipflow.watchlist.event.PriceAlertTriggeredEvent;
 import com.membershipflow.watchlist.repository.AlertLogRepository;
 import com.membershipflow.watchlist.repository.WatchlistRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +32,7 @@ public class AlertService {
     private final PriceHistoryRepository priceHistoryRepository;
     private final SimpMessagingTemplate  messagingTemplate;
     private final SubscriptionService    subscriptionService;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 수집 완료 후 호출 — 목표가 이하 종목에 대해 WebSocket 알림 발송.
@@ -86,6 +89,14 @@ public class AlertService {
                             .build());
 
             sendWebSocketAlert(watchlist.getMember().getId(), AlertResponse.from(alertLog));
+            eventPublisher.publishEvent(new PriceAlertTriggeredEvent(
+                    alertLog.getId(),
+                    watchlist.getMember().getEmail(),
+                    watchlist.getCourse().getId(),
+                    watchlist.getCourse().getName(),
+                    triggerPh.getPrice(),
+                    watchlist.getTargetPrice(),
+                    triggerPh.getSource().getName()));
 
             log.info("[알림] memberId={} courseId={} price={}",
                     watchlist.getMember().getId(),
