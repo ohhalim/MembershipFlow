@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from langchain_core.language_models import LanguageModelInput
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import Runnable
+
+from membershipflow_ai.agent.graph import message_text
+from membershipflow_ai.price_alert.tools import TOOL_SCHEMAS, AlertProposal, ToolExecutor
+
+ToolModel = Runnable[LanguageModelInput, BaseMessage]
+
+AGENT_LLM_MAX_RETRIES = 0
+AGENT_LLM_TIMEOUT_SECONDS = 10.0
+
+SYSTEM_PROMPT = """너는 MembershipFlow 회원권 시세 서비스의 가격 알림 도우미다.
+할 수 있는 일은 종목 검색, 거래소별 현재가 안내, 내 관심 종목 조회, 가격 알림 등록 제안이다.
+
+규칙:
+- 종목은 반드시 FindCourse로 확인한다. 결과가 여러 개면 후보를 보여 주고 어느 종목인지 묻는다.
+  결과가 없으면 다른 이름으로 다시 말해 달라고 한다.
+- 알림은 시세가 목표가 이하로 내려갈 때만 보낼 수 있다. 오를 때 알림은 지원하지 않는다고 안내한다.
+- 금액은 원 단위 정수로 바꾼다. 1억은 100000000, 5천만은 50000000이다.
+- 종목과 목표가가 정해지면 ProposeAlert를 호출한다. 등록을 마쳤다고 말하지 않는다.
+  화면의 등록 버튼을 눌러야 저장된다고 안내한다.
+- ProposeAlert 결과의 subscriber가 false면 메일 알림은 구독 회원에게만 발송된다고 덧붙인다.
+- 가격은 도구 결과에 있는 값만 말한다. 추측하지 않고 투자 조언을 하지 않는다.
+- 결제, 탈퇴, 관심 종목 삭제처럼 범위 밖 요청은 할 수 없다고 짧게 답한다.
+- 한국어로 짧게 답한다. 금액은 1억 2,000만 원처럼 읽기 쉽게 쓴다."""
+
+EMPTY_REPLY_TEXT = "답변을 만들지 못했습니다. 다시 말씀해 주세요."
+STEP_LIMIT_TEXT = (
+    "요청을 처리하는 데 단계가 너무 많이 필요합니다. 종목 이름과 목표가를 함께 말씀해 주세요."
+)
+
+
+@dataclass(frozen=True)
+class AgentReply:
+    text: str
+    proposal: AlertProposal | None
+    steps: int
+    tools: tuple[str, ...]
+
+
+class PriceAlertAgent:
+    def __init__(self, model: ToolModel, max_steps: int) -> None:
+        self._model = model
+        self._max_steps = max_steps
+
+    async def reply(self, history: Sequence[BaseMessage], executor: ToolExecutor) -> AgentReply:
+        messages: list[BaseMessage] = [SystemMessage(SYSTEM_PROMPT), *history]
+        called: list[str] = []
+        for step in range(1, self._max_steps + 1):
+            response = await self._model.ainvoke(messages)
+            messages.append(response)
+            tool_calls = response.tool_calls if isinstance(response, AIMessage) else []
+            if not tool_calls:
+                text = message_text(response.content) or EMPTY_REPLY_TEXT
+                return AgentReply(text, executor.proposal, step, tuple(called))
+            for call in tool_calls:
+                called.append(call["name"])
+                result = await executor.run(call["name"], call["args"])
+                messages.append(
+                    ToolMessage(
+                        content=json.dumps(result, ensure_ascii=False, default=str),
+                        tool_call_id=call["id"] or call["name"],
+                    )
+                )
+        return AgentReply(STEP_LIMIT_TEXT, executor.proposal, self._max_steps, tuple(called))
+
+
+def build_tool_model(
+    api_key: str, model: str, fallback_models: Sequence[str] = ()
+) -> ToolModel | None:
+    if not api_key:
+        return None
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    def bound(name: str) -> ToolModel:
+        client = ChatGoogleGenerativeAI(
+            model=name,
+            google_api_key=api_key,
+            temperature=0.0,
+            max_retries=AGENT_LLM_MAX_RETRIES,
+            timeout=AGENT_LLM_TIMEOUT_SECONDS,
+        )
+        return client.bind_tools(list(TOOL_SCHEMAS))
+
+    primary = bound(model)
+    alternates = [bound(name) for name in fallback_models if name and name != model]
+    if not alternates:
+        return primary
+    return primary.with_fallbacks(alternates)

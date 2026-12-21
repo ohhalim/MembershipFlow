@@ -60,12 +60,35 @@ services:
       - PADDLE_COUPON_DISCOUNT_ID=${PADDLE_COUPON_DISCOUNT_ID:-}
       - PADDLE_WEBHOOK_SECRET=${PADDLE_WEBHOOK_SECRET}
       - DISCORD_ERROR_WEBHOOK_URL=${DISCORD_ERROR_WEBHOOK_URL:-}
+      - ALERT_MAIL_ENABLED=${ALERT_MAIL_ENABLED:-false}
+      - MAIL_USERNAME=${MAIL_USERNAME:-}
+      - MAIL_PASSWORD=${MAIL_PASSWORD:-}
+      - MAIL_FROM=${MAIL_FROM:-}
       - APP_ENVIRONMENT=${APP_ENVIRONMENT:-production}
       - JSON_LOG_FILE=/var/log/membershipflow/membershipflow.json
     volumes:
       - backend_logs:/var/log/membershipflow
     depends_on:
       mysql:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ai-agent:
+    image: ghcr.io/ohhalim/membershipflow-ai-agent:latest
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - AI_SPRING_BASE_URL=http://backend:8081
+      - AI_AGENT_LLM_MODEL=${AI_AGENT_LLM_MODEL:-gemini-2.5-flash}
+      - AI_AGENT_DAILY_LIMIT=${AI_AGENT_DAILY_LIMIT:-30}
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8090/agent/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      backend:
         condition: service_healthy
     restart: unless-stopped
 
