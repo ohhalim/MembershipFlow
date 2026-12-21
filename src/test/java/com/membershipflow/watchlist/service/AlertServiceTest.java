@@ -10,6 +10,7 @@ import com.membershipflow.price.entity.PriceHistory;
 import com.membershipflow.price.repository.PriceHistoryRepository;
 import com.membershipflow.subscription.service.SubscriptionService;
 import com.membershipflow.watchlist.entity.Watchlist;
+import com.membershipflow.watchlist.event.PriceAlertTriggeredEvent;
 import com.membershipflow.watchlist.repository.AlertLogRepository;
 import com.membershipflow.watchlist.repository.WatchlistRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +21,7 @@ import org.mockito.InjectMocks;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -46,6 +48,7 @@ class AlertServiceTest {
     @Mock PriceHistoryRepository priceHistoryRepository;
     @Mock SimpMessagingTemplate  messagingTemplate;
     @Mock SubscriptionService    subscriptionService;
+    @Mock ApplicationEventPublisher eventPublisher;
 
     @InjectMocks AlertService alertService;
 
@@ -215,5 +218,50 @@ class AlertServiceTest {
         then(alertLogRepository).should(never()).save(any());
         then(messagingTemplate).should(never())
                 .convertAndSendToUser(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("목표가에 도달하면 메일 발송용 알림 이벤트를 회원 이메일과 가격 정보로 발행한다 (#527)")
+    void checkAndNotify_targetReached_publishesMailEvent() {
+        Watchlist watchlist = watchlistOf(SUBSCRIBER_MEMBER_ID, 400_000_000L);
+        ReflectionTestUtils.setField(watchlist, "id", 101L);
+        given(watchlistRepository.findAllAlertEnabled()).willReturn(List.of(watchlist));
+        given(subscriptionService.getSubscriberMemberIds(List.of(SUBSCRIBER_MEMBER_ID)))
+                .willReturn(Set.of(SUBSCRIBER_MEMBER_ID));
+        given(priceHistoryRepository.findLatestPerSourceEntitiesByCourseIds(List.of(COURSE_ID)))
+                .willReturn(List.of(priceHistoryOf(380_000_000L)));
+        given(alertLogRepository.findWatchlistIdsSentAfter(eq(List.of(101L)), any()))
+                .willReturn(List.of());
+        given(alertLogRepository.save(any())).willAnswer(inv -> {
+            com.membershipflow.watchlist.entity.AlertLog saved = inv.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 501L);
+            return saved;
+        });
+
+        alertService.checkAndNotify();
+
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        then(eventPublisher).should().publishEvent(captor.capture());
+        assertThat(captor.getValue()).isEqualTo(new PriceAlertTriggeredEvent(
+                501L, "m1@test.com", COURSE_ID, "레이크사이드CC",
+                380_000_000L, 400_000_000L, "동부회원권"));
+    }
+
+    @Test
+    @DisplayName("목표가에 도달하지 않으면 메일 발송용 알림 이벤트를 발행하지 않는다 (#527)")
+    void checkAndNotify_targetNotReached_doesNotPublishMailEvent() {
+        Watchlist watchlist = watchlistOf(SUBSCRIBER_MEMBER_ID, 400_000_000L);
+        ReflectionTestUtils.setField(watchlist, "id", 101L);
+        given(watchlistRepository.findAllAlertEnabled()).willReturn(List.of(watchlist));
+        given(subscriptionService.getSubscriberMemberIds(List.of(SUBSCRIBER_MEMBER_ID)))
+                .willReturn(Set.of(SUBSCRIBER_MEMBER_ID));
+        given(priceHistoryRepository.findLatestPerSourceEntitiesByCourseIds(List.of(COURSE_ID)))
+                .willReturn(List.of(priceHistoryOf(420_000_000L)));
+        given(alertLogRepository.findWatchlistIdsSentAfter(eq(List.of(101L)), any()))
+                .willReturn(List.of());
+
+        alertService.checkAndNotify();
+
+        then(eventPublisher).should(never()).publishEvent(any(Object.class));
     }
 }
