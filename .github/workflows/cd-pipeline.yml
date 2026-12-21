@@ -8,6 +8,7 @@ on:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository_owner }}/membershipflow-backend
+  AGENT_IMAGE_NAME: ${{ github.repository_owner }}/membershipflow-ai-agent
 
 jobs:
   build-and-push:
@@ -35,6 +36,16 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+      - name: Build and push agent image
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
+        with:
+          context: ./ai-assistant
+          file: ./ai-assistant/Dockerfile.agent
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.AGENT_IMAGE_NAME }}:latest
+            ${{ env.REGISTRY }}/${{ env.AGENT_IMAGE_NAME }}:${{ github.sha }}
 
   deploy:
     needs: build-and-push
@@ -150,4 +161,12 @@ jobs:
                 docker stop ${legacy_container}
               fi
             done
+
+            docker compose pull ai-agent
+            if ! docker compose up -d --no-deps --wait --wait-timeout 90 ai-agent; then
+              echo "ERROR: ai-agent did not become healthy within 90s"
+              docker compose ps ai-agent || true
+              docker compose logs --tail=100 ai-agent || true
+              exit 1
+            fi
             docker image prune -f

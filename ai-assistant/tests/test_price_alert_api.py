@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from price_alert_fakes import FakeBackend, lake_side_script, scripted_model
@@ -128,3 +130,14 @@ def test_limiter_resets_on_new_kst_day() -> None:
     now[0] += timedelta(minutes=2)
     assert limiter.remaining(7) == 1
     assert limiter.try_acquire(7) is True
+
+
+def test_chat_log_has_member_and_steps_but_not_message(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="membershipflow_ai.api.app")
+
+    make_client(FakeBackend()).post("/agent/chat", json=CHAT)
+
+    assert (
+        "agent chat member=7 steps=4 tools=FindCourse,GetLatestPrices,ProposeAlert" in caplog.text
+    )
+    assert "레이크사이드 1억" not in caplog.text
