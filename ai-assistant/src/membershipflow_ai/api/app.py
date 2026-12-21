@@ -92,6 +92,9 @@ def create_app(
     clock: Callable[[], datetime] = now_kst,
 ) -> FastAPI:
     settings = settings or Settings()
+    logging.basicConfig(
+        level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s"
+    )
     tool_model = (
         model
         if model is not None
