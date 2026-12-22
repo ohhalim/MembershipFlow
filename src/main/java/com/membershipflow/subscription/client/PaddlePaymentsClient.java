@@ -31,6 +31,7 @@ import org.springframework.web.client.RestClientResponseException;
 public class PaddlePaymentsClient {
 
     private static final ZoneId SERVICE_ZONE = ZoneId.of("Asia/Seoul");
+    private static final String ALREADY_CANCELED = "subscription_is_canceled_action_invalid";
     static final String TRANSACTION_CIRCUIT = "paddleTransaction";
 
     private final RestClient restClient;
@@ -139,6 +140,28 @@ public class PaddlePaymentsClient {
         return requestCancellation(subscriptionId, "immediately", data ->
                 "canceled".equals(data.path("status").asText(null))
                         ? data.path("canceled_at").asText(null) : null);
+    }
+
+    public void ensureSubscriptionCanceled(String subscriptionId) {
+        try {
+            restClient.post()
+                    .uri("/subscriptions/{subscriptionId}/cancel", subscriptionId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("effective_from", "immediately"))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientResponseException e) {
+            if (e.getResponseBodyAsString().contains(ALREADY_CANCELED)) {
+                return;
+            }
+            log.error("환불된 Paddle 구독 해지 실패, 다음 결제를 막으려면 직접 해지 필요: subscriptionId={}, status={}",
+                    subscriptionId, e.getStatusCode().value());
+            throw new BusinessException(ErrorCode.PAYMENT_STATUS_CHECK_FAILED);
+        } catch (RestClientException e) {
+            log.error("환불된 Paddle 구독 해지 실패, 다음 결제를 막으려면 직접 해지 필요: subscriptionId={}",
+                    subscriptionId, e);
+            throw new BusinessException(ErrorCode.PAYMENT_STATUS_CHECK_FAILED);
+        }
     }
 
     private CancellationResult requestCancellation(String subscriptionId, String effectiveFrom,

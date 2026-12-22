@@ -18,6 +18,7 @@ import com.membershipflow.subscription.repository.SubscriptionRepository;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,6 +38,8 @@ public class PaddleWebhookService {
     private static final String SUBSCRIPTION_PAST_DUE = "subscription.past_due";
     private static final String SUBSCRIPTION_PAUSED = "subscription.paused";
     private static final String SUBSCRIPTION_RESUMED = "subscription.resumed";
+    private static final String ADJUSTMENT_CREATED = "adjustment.created";
+    private static final String ADJUSTMENT_UPDATED = "adjustment.updated";
 
     private final ObjectMapper objectMapper;
     private final PaddleWebhookVerifier verifier;
@@ -46,15 +49,26 @@ public class PaddleWebhookService {
     private final PaymentHistoryRepository paymentHistoryRepository;
     private final PaymentWebhookEventRepository webhookEventRepository;
     private final PaddleCouponDiscount couponDiscount;
+    private final PaddleRefundService refundService;
 
     @Transactional
-    public void handle(String rawBody, String signatureHeader) {
+    public Optional<RefundedSubscription> handle(String rawBody, String signatureHeader) {
         verifier.verify(rawBody, signatureHeader);
         JsonNode event = parse(rawBody);
-        process(event);
+        return process(event);
     }
 
-    private void process(JsonNode event) {
+    @Transactional
+    public void record(RefundedSubscription refunded) {
+        if (webhookEventRepository.existsByPaymentProviderAndExternalEventId(
+                PaymentProvider.PADDLE, refunded.eventId())) {
+            return;
+        }
+        webhookEventRepository.save(new PaymentWebhookEvent(PaymentProvider.PADDLE,
+                refunded.eventId(), refunded.eventType(), refunded.occurredAt()));
+    }
+
+    private Optional<RefundedSubscription> process(JsonNode event) {
         String eventId = requiredText(event, "event_id");
         String eventType = requiredText(event, "event_type");
         LocalDateTime occurredAt = OffsetDateTime.parse(requiredText(event, "occurred_at"))
@@ -63,7 +77,7 @@ public class PaddleWebhookService {
 
         if (webhookEventRepository.existsByPaymentProviderAndExternalEventId(
                 PaymentProvider.PADDLE, eventId)) {
-            return;
+            return Optional.empty();
         }
 
         JsonNode data = event.path("data");
@@ -73,10 +87,18 @@ public class PaddleWebhookService {
             case SUBSCRIPTION_CREATED, SUBSCRIPTION_UPDATED, SUBSCRIPTION_CANCELED,
                  SUBSCRIPTION_PAST_DUE, SUBSCRIPTION_PAUSED, SUBSCRIPTION_RESUMED ->
                     syncSubscription(data, occurredAt);
+            case ADJUSTMENT_CREATED, ADJUSTMENT_UPDATED -> {
+                Optional<String> refundedSubscriptionId = refundService.apply(data, occurredAt);
+                if (refundedSubscriptionId.isPresent()) {
+                    return refundedSubscriptionId.map(id ->
+                            new RefundedSubscription(eventId, eventType, occurredAt, id));
+                }
+            }
             default -> log.info("Paddle 처리 대상 외 이벤트 수신: eventType={}", eventType);
         }
         webhookEventRepository.save(new PaymentWebhookEvent(
                 PaymentProvider.PADDLE, eventId, eventType, occurredAt));
+        return Optional.empty();
     }
 
     private void completeOrReportRefusal(String eventId, JsonNode data, LocalDateTime occurredAt) {
@@ -95,7 +117,7 @@ public class PaddleWebhookService {
         PaymentHistory existingHistory = paymentHistoryRepository
                 .findByExternalTransactionId(transactionId)
                 .orElse(null);
-        if (existingHistory != null && existingHistory.getStatus() == PaymentStatus.SUCCESS) {
+        if (existingHistory != null && existingHistory.getStatus() != PaymentStatus.FAIL) {
             return;
         }
         String subscriptionId = requiredText(data, "subscription_id");
@@ -327,4 +349,8 @@ public class PaddleWebhookService {
             throw new PaddleEventRefusedException(ErrorCode.PAYMENT_DATA_MISMATCH, check);
         }
     }
+
+    public record RefundedSubscription(
+            String eventId, String eventType, LocalDateTime occurredAt,
+            String externalSubscriptionId) {}
 }

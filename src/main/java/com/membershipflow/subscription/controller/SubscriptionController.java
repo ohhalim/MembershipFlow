@@ -25,7 +25,7 @@ public class SubscriptionController {
 
     private final SubscriptionService subscriptionService;
     private final com.membershipflow.subscription.service.PaddleCheckoutService paddleCheckoutService;
-    private final com.membershipflow.subscription.service.PaddleWebhookService paddleWebhookService;
+    private final com.membershipflow.subscription.service.PaddleWebhookHandler paddleWebhookHandler;
 
     @Value("${app.frontend-url}")
     private String frontendUrl;
@@ -58,7 +58,7 @@ public class SubscriptionController {
     public ResponseEntity<Void> paddleWebhook(
             @RequestBody String rawBody,
             @RequestHeader(value = "Paddle-Signature", required = false) String paddleSignature) {
-        paddleWebhookService.handle(rawBody, paddleSignature);
+        paddleWebhookHandler.handle(rawBody, paddleSignature);
         return ResponseEntity.ok().build();
     }
 
