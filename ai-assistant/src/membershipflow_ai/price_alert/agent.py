@@ -8,7 +8,6 @@ from langchain_core.language_models import LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import Runnable
 
-from membershipflow_ai.agent.graph import message_text
 from membershipflow_ai.price_alert.tools import TOOL_SCHEMAS, AlertProposal, ToolExecutor
 
 ToolModel = Runnable[LanguageModelInput, BaseMessage]
@@ -67,7 +66,7 @@ class PriceAlertAgent:
             messages.append(response)
             tool_calls = response.tool_calls if isinstance(response, AIMessage) else []
             if not tool_calls:
-                text = message_text(response.content) or EMPTY_REPLY_TEXT
+                text = response.text.strip() or EMPTY_REPLY_TEXT
                 return AgentReply(text, executor.proposal, step, tuple(called))
             for call in tool_calls:
                 called.append(call["name"])

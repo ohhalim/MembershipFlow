@@ -142,6 +142,19 @@ async def test_backend_failure_is_reported_to_model() -> None:
     assert "시세 서버 조회에 실패" in tool_results(model.inputs[-1])[0]["error"]
 
 
+async def test_split_text_blocks_are_joined_without_line_breaks() -> None:
+    blocks = [
+        {"type": "text", "text": "현재가는 1억 2,0"},
+        {"type": "text", "text": "00만 원입니다.\n등록 버튼을 눌러 주세요."},
+    ]
+    async with backend_client(FakeBackend()) as api:
+        reply = await PriceAlertAgent(scripted_model(AIMessage(content=blocks)), 6).reply(
+            [HumanMessage("레이크사이드 얼마야")], ToolExecutor(api)
+        )
+
+    assert reply.text == "현재가는 1억 2,000만 원입니다.\n등록 버튼을 눌러 주세요."
+
+
 async def test_stops_after_max_steps() -> None:
     model = scripted_model(
         *[tool_call("FindCourse", {"query": "레이크"}, f"c{i}") for i in range(5)]
