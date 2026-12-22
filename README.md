@@ -144,9 +144,13 @@ Jsoup HTML 파싱 시 `&amp;` → `&` 디코딩 탓에 regex URL 추출이 0건�
 
 **구독** — TossPayments 빌링키 방식이 원래 경로다. 카드 1회 등록 후 월간·연간 주기로 자동결제하고, `BillingScheduler`가 매일 자정 만료 구독을 재청구한다. 연속 3회 실패 시 `SUSPENDED`. 빌링키는 AES-256으로 암호화해 저장한다.
 
-구독 상태에 따라 차트 기간(비구독자 7일 clamp)과 관심 종목 한도(비구독자 3개)를 게이팅한다.
+구독 상태에 따라 차트 기간(비구독자 7일 clamp)과 관심 종목 한도(비구독자 5개)를 게이팅한다.
 
 **알림** — 수집 완료 후 `afterCommit()` 트리거. 커밋 전에 알림을 보내면 DB에 없는 값 기준으로 알림이 나간다. STOMP `/user/queue/alert`로 push하고 `alert_log`로 23시간 안의 중복을 막아 하루 한 번만 보낸다.
+
+**메일** — 구독 회원에게는 목표가 메일도 보낸다. 알림과 같은 트랜잭션에서 발송할 행을 저장하고 별도 작업이 꺼내 보내므로, 발송이 실패하거나 서버가 꺼져도 다시 보낸다. 로컬에서 합성 데이터 1만 건으로 확인한 결과와 한계는 [측정 기록](docs/evidence/2026-12-22-alert-mail-outbox/README.md)에 있다.
+
+**가격 알림 도우미** — 채팅이나 음성으로 물으면 저장된 시세와 골프장 정보를 조회해 답한다. 알림은 제안만 하고, 사용자가 확인 버튼을 눌러야 등록된다. 질문별 평가 결과와 한계는 [평가 기록](ai-assistant/evals/results/2026-12-22-price-alert-agent/README.md)에 있다.
 
 **CI/CD** — main push → 테스트 통과 → Docker 이미지 빌드 → scp로 nginx·Docker Compose·Alloy 설정 EC2 자동 복사 → 백엔드 health gate와 telemetry 상태 검증. 수동 SSH 없이 코드 변경이 즉시 반영된다.
 
