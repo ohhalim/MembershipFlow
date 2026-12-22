@@ -67,6 +67,7 @@ public class AttendanceService {
         boolean streakBroken = dayNo == 1 && isPreviousRoundBroken(memberId, today);
 
         Member member = memberRepository.findById(memberId)
+                .filter(found -> !found.isWithdrawn())
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
         Attendance saved = attendanceRepository.save(Attendance.builder()
                 .member(member)

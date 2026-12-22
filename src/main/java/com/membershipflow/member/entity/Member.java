@@ -64,6 +64,9 @@ public class Member {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @Column(name = "withdrawn_at")
+    private LocalDateTime withdrawnAt;
+
     @PrePersist
     void onCreate() {
         LocalDateTime now = LocalDateTime.now();
@@ -86,5 +89,20 @@ public class Member {
         if (this.profileImageUrl == null) {
             this.profileImageUrl = profileImageUrl;
         }
+    }
+
+    public void withdraw(LocalDateTime withdrawnAt) {
+        this.email = "withdrawn-" + id + "@withdrawn.invalid";
+        this.password = null;
+        this.nickname = null;
+        this.providerId = "withdrawn-" + id;
+        this.name = null;
+        this.profileImageUrl = null;
+        this.role = MemberRole.USER;
+        this.withdrawnAt = withdrawnAt;
+    }
+
+    public boolean isWithdrawn() {
+        return withdrawnAt != null;
     }
 }

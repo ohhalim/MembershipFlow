@@ -8,9 +8,13 @@ import com.membershipflow.common.security.oauth.OAuth2AuthenticationFailureHandl
 import com.membershipflow.common.security.oauth.OAuth2AuthenticationSuccessHandler;
 import com.membershipflow.member.entity.Member;
 import com.membershipflow.member.entity.MemberRole;
+import com.membershipflow.member.entity.OAuth2Provider;
 import com.membershipflow.member.entity.OAuth2UserPrincipal;
 import com.membershipflow.member.entity.RefreshToken;
 import com.membershipflow.member.repository.MemberRepository;
+import com.membershipflow.common.exception.BusinessException;
+import com.membershipflow.common.exception.ErrorCode;
+import com.membershipflow.member.service.MemberWithdrawalService;
 import com.membershipflow.member.service.RefreshTokenService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.Cookie;
@@ -41,7 +45,11 @@ import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -87,6 +95,7 @@ class AuthControllerTest {
     @MockitoBean JwtTokenProvider jwtTokenProvider;
     @MockitoBean MemberRepository memberRepository;
     @MockitoBean RefreshTokenService refreshTokenService;
+    @MockitoBean MemberWithdrawalService memberWithdrawalService;
 
     @BeforeEach
     void configureMocks() throws Exception {
@@ -164,6 +173,85 @@ class AuthControllerTest {
 
         // then
         result.andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("프로필 조회는 저장된 회원 정보와 로그인 방법, 가입일을 반환한다")
+    void profile_authenticated_returnsStoredProfile() throws Exception {
+        OAuth2UserPrincipal p = principal(1L, "old@example.com", "이전 이름");
+        given(memberRepository.findById(1L)).willReturn(Optional.of(Member.builder()
+                .id(1L)
+                .email("test@example.com")
+                .name("홍길동")
+                .provider(OAuth2Provider.GOOGLE)
+                .profileImageUrl("https://example.com/photo.png")
+                .createdAt(LocalDateTime.of(2026, 6, 27, 15, 30))
+                .build()));
+
+        mockMvc.perform(get("/api/v1/auth/profile").with(authentication(
+                        new UsernamePasswordAuthenticationToken(p, null, p.getAuthorities()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name", is("홍길동")))
+                .andExpect(jsonPath("$.email", is("test@example.com")))
+                .andExpect(jsonPath("$.provider", is("GOOGLE")))
+                .andExpect(jsonPath("$.profileImageUrl", is("https://example.com/photo.png")))
+                .andExpect(jsonPath("$.joinedAt", is("2026-06-27T15:30:00")));
+    }
+
+    @Test
+    @DisplayName("저장된 회원이 없으면 프로필 조회는 404를 반환한다")
+    void profile_missingMember_returns404() throws Exception {
+        OAuth2UserPrincipal p = principal(1L, "test@example.com", "홍길동");
+        given(memberRepository.findById(1L)).willReturn(Optional.empty());
+
+        mockMvc.perform(get("/api/v1/auth/profile").with(authentication(
+                        new UsernamePasswordAuthenticationToken(p, null, p.getAuthorities()))))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("미인증 프로필 조회는 401을 반환한다")
+    void profile_unauthenticated_returns401() throws Exception {
+        mockMvc.perform(get("/api/v1/auth/profile").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("탈퇴하면 204를 반환하고 로그인 쿠키를 모두 지운다")
+    void withdraw_success_clearsCookies() throws Exception {
+        OAuth2UserPrincipal p = principal(1L, "test@example.com", "홍길동");
+
+        mockMvc.perform(delete("/api/v1/auth/me").with(authentication(
+                        new UsernamePasswordAuthenticationToken(p, null, p.getAuthorities()))))
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().maxAge("access_token", 0))
+                .andExpect(cookie().maxAge("refresh_token", 0));
+
+        verify(memberWithdrawalService).withdraw(1L);
+    }
+
+    @Test
+    @DisplayName("구독 중이라 탈퇴가 막히면 409를 반환하고 로그인 쿠키를 지우지 않는다")
+    void withdraw_refused_keepsCookies() throws Exception {
+        OAuth2UserPrincipal p = principal(1L, "test@example.com", "홍길동");
+        willThrow(new BusinessException(ErrorCode.WITHDRAWAL_SUBSCRIPTION_ACTIVE))
+                .given(memberWithdrawalService).withdraw(1L);
+
+        mockMvc.perform(delete("/api/v1/auth/me").with(authentication(
+                        new UsernamePasswordAuthenticationToken(p, null, p.getAuthorities()))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code", is("WITHDRAWAL_SUBSCRIPTION_ACTIVE")))
+                .andExpect(cookie().doesNotExist("access_token"))
+                .andExpect(cookie().doesNotExist("refresh_token"));
+    }
+
+    @Test
+    @DisplayName("미인증 탈퇴 요청은 401을 반환한다")
+    void withdraw_unauthenticated_returns401() throws Exception {
+        mockMvc.perform(delete("/api/v1/auth/me").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(memberWithdrawalService);
     }
 
     @Test
