@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.AuthenticationException;
@@ -19,14 +20,17 @@ import org.springframework.web.util.UriComponentsBuilder;
 @Component
 public class OAuth2AuthenticationFailureHandler implements AuthenticationFailureHandler {
 
+    private static final String DEFAULT_ERROR = "login_failed";
+
     @Value("${app.oauth2.redirect-uri}")
     private String redirectUri;
 
     @Override
     public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
             AuthenticationException exception) throws IOException {
-        log.error("OAuth2 authentication failed: {}", exception.getMessage());
-        String message = URLEncoder.encode(exception.getMessage(), StandardCharsets.UTF_8);
+        log.error("OAuth2 authentication failed", exception);
+        String message = URLEncoder.encode(
+                Objects.requireNonNullElse(exception.getMessage(), DEFAULT_ERROR), StandardCharsets.UTF_8);
         String targetUrl = UriComponentsBuilder.fromUriString(redirectUri)
                 .queryParam("success", "false")
                 .queryParam("error", message)
