@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 from recorded_backend import RecordedBackend, load_fixture
-from scoring import amounts, score_case, summarize, ungrounded
+from scoring import amounts, misattributed, score_case, summarize, ungrounded
 
 from membershipflow_ai.price_alert.backend import BackendClient, BackendNotFound
 
@@ -58,6 +58,25 @@ def test_amounts_must_come_from_tools_question_or_their_difference() -> None:
     assert ungrounded("11억 6,000만 원과 1억 5,000만 원 차이", sources) == []
     assert ungrounded("12억 기준", sources) == []
     assert ungrounded("현재 3억 8,000만 원", sources) == [380_000_000]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("10억 4,500만 원(동아골프)", []),
+        ("동아골프: 10억 4,500만 원\n프리미엄회원권: 4억 250만 원", []),
+        ("동아골프 최저가 10억 4,500만 원, 프리미엄회원권 4억 250만 원", []),
+        ("시세 10억 4,500만 원(프리미엄회원권)", ["프리미엄회원권 1045000000"]),
+        ("동아골프의 4억 250만 원", ["동아골프 402500000"]),
+    ],
+)
+def test_price_must_match_the_source_it_is_quoted_with(text: str, expected: list[str]) -> None:
+    results = [
+        {"prices": [{"source": "동아골프", "price": 1_045_000_000}]},
+        {"courses": [{"latestPriceSource": "프리미엄회원권", "latestPrice": 402_500_000}]},
+    ]
+
+    assert misattributed(text, results, []) == expected
 
 
 def test_score_separates_answer_tools_and_format() -> None:

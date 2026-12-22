@@ -16,7 +16,9 @@ UNITS = {
 NUMBER = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(억|천만|백만|만|천)?")
 MIN_AMOUNT = 10_000
 MARKDOWN = re.compile(r"\*|`|^\s*#{1,6}\s|^\s*\|", re.MULTILINE)
-ANSWER_CHECKS = ("numbers", "amounts", "grounded", "phrases", "forbidden", "proposal")
+ANSWER_CHECKS = ("numbers", "amounts", "grounded", "sources", "phrases", "forbidden", "proposal")
+AMOUNT_TEXT = r"(\d[\d,\s억천백만]*)"
+SOURCE_LINK = r"(?:\s|:|의|은|는|이|가|최저가|최고가|현재가|시세)*"
 
 
 def amounts(text: str) -> set[int]:
@@ -61,6 +63,39 @@ def ungrounded(text: str, sources: Iterable[Any]) -> list[int]:
     )
 
 
+def source_prices(value: Any) -> set[tuple[str, int]]:
+    if isinstance(value, list):
+        return set().union(*(source_prices(item) for item in value))
+    if not isinstance(value, dict):
+        return set()
+    pairs = source_prices(list(value.values()))
+    for source, price in (("source", "price"), ("latestPriceSource", "latestPrice")):
+        if value.get(source) and value.get(price):
+            pairs.add((value[source], value[price]))
+    return pairs
+
+
+def said_source_prices(text: str, names: Iterable[str]) -> set[tuple[str, int]]:
+    said: set[tuple[str, int]] = set()
+    for name in names:
+        escaped = re.escape(name)
+        for pattern in (
+            rf"{AMOUNT_TEXT}원?\s*\(\s*{escaped}",
+            rf"{escaped}{SOURCE_LINK}{AMOUNT_TEXT}",
+        ):
+            for found in re.findall(pattern, text):
+                said |= {(name, amount) for amount in amounts(found) if amount >= MIN_AMOUNT}
+    return said
+
+
+def misattributed(text: str, results: Sequence[Any], turns: Sequence[str]) -> list[str]:
+    known = source_prices(list(results))
+    names = {name for name, _ in known}
+    for turn in turns:
+        known |= said_source_prices(turn, names)
+    return sorted(f"{name} {price}" for name, price in said_source_prices(text, names) - known)
+
+
 def score_case(
     case: dict[str, Any],
     answer: str,
@@ -70,9 +105,10 @@ def score_case(
     expect = case["expect"]
     called = {call["name"] for call in calls}
     said = amounts(answer)
-    sources = [call["result"] for call in calls]
-    sources += [turn["content"] for turn in case["messages"]]
-    invented = ungrounded(answer, sources)
+    results = [call["result"] for call in calls]
+    turns = [turn["content"] for turn in case["messages"]]
+    invented = ungrounded(answer, [*results, *turns])
+    wrong_sources = misattributed(answer, results, turns)
     actual = (
         {"course_id": proposal["course_id"], "target_price": proposal["target_price"]}
         if proposal
@@ -84,6 +120,7 @@ def score_case(
         "numbers": set(expect.get("numbers_all", [])) <= said,
         "amounts": not (expect.get("no_amounts") and any(amount >= MIN_AMOUNT for amount in said)),
         "grounded": not invented,
+        "sources": not wrong_sources,
         "phrases": all(re.search(phrase, answer) for phrase in expect.get("phrases_all", [])),
         "forbidden": not any(
             re.search(phrase, answer) for phrase in expect.get("phrases_none", [])
@@ -95,6 +132,7 @@ def score_case(
     return {
         "checks": checks,
         "ungrounded": invented,
+        "misattributed": wrong_sources,
         "answer_ok": answer_ok,
         "passed": answer_ok and checks["tools"],
     }
