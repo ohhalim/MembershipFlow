@@ -235,7 +235,8 @@ class PaddleRefundMySqlTest {
     }
 
     private boolean hasAccess() {
-        return subscriptionRepository.findByMemberId(memberId).orElseThrow().isActive();
+        return subscriptionRepository.findByMemberId(memberId).orElseThrow()
+                .isActiveAt(LocalDateTime.now(SERVICE_ZONE));
     }
 
     private String paymentStatus(String transactionId) {
