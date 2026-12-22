@@ -69,6 +69,9 @@ public class SubscriptionService {
         // 이미 활성 구독이면 신규 등록 불가
         subscriptionRepository.findByMemberId(memberId).ifPresent(sub -> {
             if (sub.isActive()) throw new BusinessException(ErrorCode.SUBSCRIPTION_ALREADY_EXISTS);
+            if (sub.isUnsettledPaddleSubscription()) {
+                throw new BusinessException(ErrorCode.SUBSCRIPTION_CANCEL_REQUIRED);
+            }
         });
 
         List<BillingAttempt> attempts = billingAttemptRepository
@@ -190,6 +193,12 @@ public class SubscriptionService {
         if (context.paymentProvider() == PaymentProvider.PADDLE) {
             if (context.externalSubscriptionId() == null) {
                 throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
+            }
+            if (context.immediate()) {
+                PaddlePaymentsClient.CancellationResult canceled = paddlePaymentsClient
+                        .cancelSubscriptionImmediately(context.externalSubscriptionId());
+                return cancellationStateService.completePaddleImmediately(
+                        memberId, context.externalSubscriptionId(), canceled.effectiveAt());
             }
             PaddlePaymentsClient.CancellationResult result =
                     paddlePaymentsClient.cancelSubscription(context.externalSubscriptionId());

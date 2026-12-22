@@ -32,6 +32,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -349,6 +351,70 @@ class PaddleWebhookServiceTest {
                 .isEqualTo(LocalDateTime.of(2026, 9, 24, 10, 0));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "subscription.paused, paused, SUSPENDED",
+            "subscription.past_due, past_due, PAYMENT_FAILED"
+    })
+    void dedicatedStatusEvent_synchronizesSubscriptionStatus(
+            String eventType, String paddleStatus, SubscriptionStatus expected) {
+        given(webhookEventRepository.existsByPaymentProviderAndExternalEventId(
+                PaymentProvider.PADDLE, "evt_status")).willReturn(false);
+        given(subscriptionRepository.findByExternalSubscriptionIdForUpdate("sub_test"))
+                .willReturn(Optional.of(paddleSubscription));
+        lenient().when(priceResolver.resolve(BillingCycle.MONTHLY)).thenReturn("pri_monthly");
+
+        service.handle(subscriptionStatusEvent(eventType, paddleStatus), "signed-header");
+
+        assertThat(paddleSubscription.getStatus()).isEqualTo(expected);
+        assertThat(paddleSubscription.isActive()).isFalse();
+        then(webhookEventRepository).should().save(any());
+    }
+
+    @Test
+    void resumedSubscription_restoresActiveStatus() {
+        paddleSubscription.syncPaddleSuspended(LocalDateTime.of(2026, 9, 1, 10, 0));
+        given(webhookEventRepository.existsByPaymentProviderAndExternalEventId(
+                PaymentProvider.PADDLE, "evt_status")).willReturn(false);
+        given(subscriptionRepository.findByExternalSubscriptionIdForUpdate("sub_test"))
+                .willReturn(Optional.of(paddleSubscription));
+        lenient().when(priceResolver.resolve(BillingCycle.MONTHLY)).thenReturn("pri_monthly");
+
+        service.handle(subscriptionStatusEvent("subscription.resumed", "active"), "signed-header");
+
+        assertThat(paddleSubscription.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    @Test
+    void canceledSubscription_isSynchronizedAfterConfiguredPriceChanged() {
+        given(webhookEventRepository.existsByPaymentProviderAndExternalEventId(
+                PaymentProvider.PADDLE, "evt_status")).willReturn(false);
+        given(subscriptionRepository.findByExternalSubscriptionIdForUpdate("sub_test"))
+                .willReturn(Optional.of(paddleSubscription));
+        lenient().when(priceResolver.resolve(BillingCycle.MONTHLY)).thenReturn("pri_changed");
+
+        service.handle(subscriptionStatusEvent("subscription.canceled", "canceled"), "signed-header");
+
+        assertThat(paddleSubscription.getStatus()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(paddleSubscription.getNextBillingAt())
+                .isEqualTo(LocalDateTime.of(2026, 9, 10, 10, 0));
+    }
+
+    @Test
+    void activeSubscriptionEvent_withOtherPrice_isRefused() {
+        given(webhookEventRepository.existsByPaymentProviderAndExternalEventId(
+                PaymentProvider.PADDLE, "evt_status")).willReturn(false);
+        given(subscriptionRepository.findByExternalSubscriptionIdForUpdate("sub_test"))
+                .willReturn(Optional.of(paddleSubscription));
+        given(priceResolver.resolve(BillingCycle.MONTHLY)).willReturn("pri_changed");
+
+        assertThatThrownBy(() -> service.handle(
+                subscriptionStatusEvent("subscription.updated", "active"), "signed-header"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getErrorCode())
+                                .isEqualTo(ErrorCode.PAYMENT_DATA_MISMATCH));
+    }
+
     @Test
     void subscriptionEventBeforeInitialPayment_requestsRetryWithoutRecordingEvent() {
         given(webhookEventRepository.existsByPaymentProviderAndExternalEventId(
@@ -476,6 +542,24 @@ class PaddleWebhookServiceTest {
                   }
                 }
                 """;
+    }
+
+    private String subscriptionStatusEvent(String eventType, String status) {
+        return """
+                {
+                  "event_id":"evt_status",
+                  "event_type":"%s",
+                  "occurred_at":"2026-09-10T01:00:00Z",
+                  "data":{
+                    "id":"sub_test",
+                    "status":"%s",
+                    "collection_mode":"automatic",
+                    "currency_code":"KRW",
+                    "items":[{"quantity":1,"price":{"id":"pri_monthly"}}],
+                    "scheduled_change":null
+                  }
+                }
+                """.formatted(eventType, status);
     }
 
     private String subscriptionUpdatedEvent() {

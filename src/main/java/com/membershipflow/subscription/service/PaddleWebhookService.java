@@ -34,6 +34,9 @@ public class PaddleWebhookService {
     private static final String SUBSCRIPTION_CREATED = "subscription.created";
     private static final String SUBSCRIPTION_UPDATED = "subscription.updated";
     private static final String SUBSCRIPTION_CANCELED = "subscription.canceled";
+    private static final String SUBSCRIPTION_PAST_DUE = "subscription.past_due";
+    private static final String SUBSCRIPTION_PAUSED = "subscription.paused";
+    private static final String SUBSCRIPTION_RESUMED = "subscription.resumed";
 
     private final ObjectMapper objectMapper;
     private final PaddleWebhookVerifier verifier;
@@ -67,7 +70,8 @@ public class PaddleWebhookService {
         switch (eventType) {
             case TRANSACTION_COMPLETED -> completeOrReportRefusal(eventId, data, occurredAt);
             case TRANSACTION_PAYMENT_FAILED -> failTransaction(data, occurredAt);
-            case SUBSCRIPTION_CREATED, SUBSCRIPTION_UPDATED, SUBSCRIPTION_CANCELED ->
+            case SUBSCRIPTION_CREATED, SUBSCRIPTION_UPDATED, SUBSCRIPTION_CANCELED,
+                 SUBSCRIPTION_PAST_DUE, SUBSCRIPTION_PAUSED, SUBSCRIPTION_RESUMED ->
                     syncSubscription(data, occurredAt);
             default -> log.info("Paddle 처리 대상 외 이벤트 수신: eventType={}", eventType);
         }
@@ -269,7 +273,8 @@ public class PaddleWebhookService {
         boolean valid = subscription.getPaymentProvider() == PaymentProvider.PADDLE
                 && "automatic".equals(data.path("collection_mode").asText())
                 && "KRW".equals(data.path("currency_code").asText())
-                && containsExpectedPrice(data.path("items"), subscription);
+                && ("canceled".equals(data.path("status").asText())
+                    || containsExpectedPrice(data.path("items"), subscription));
         if (!valid) {
             throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
         }

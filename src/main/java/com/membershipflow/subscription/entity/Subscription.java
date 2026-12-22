@@ -240,6 +240,12 @@ public class Subscription {
         return isActiveAt(LocalDateTime.now());
     }
 
+    public boolean isUnsettledPaddleSubscription() {
+        return paymentProvider == PaymentProvider.PADDLE
+                && (status == SubscriptionStatus.PAYMENT_FAILED
+                || status == SubscriptionStatus.SUSPENDED);
+    }
+
     public boolean isActiveAt(LocalDateTime now) {
         return status == SubscriptionStatus.ACTIVE
                 || (status == SubscriptionStatus.CANCELLED && now.isBefore(nextBillingAt));
