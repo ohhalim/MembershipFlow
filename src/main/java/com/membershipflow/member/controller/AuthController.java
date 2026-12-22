@@ -65,7 +65,6 @@ public class AuthController {
                 })
                 .orElse(null);
         if (result == null) {
-            clearRefreshCookie(response);
             throw new BusinessException(ErrorCode.UNAUTHORIZED);
         }
         return ResponseEntity.ok(result);
