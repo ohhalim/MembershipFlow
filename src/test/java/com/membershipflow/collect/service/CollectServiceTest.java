@@ -134,10 +134,9 @@ class CollectServiceTest {
         assertThat(captor.getValue()).hasSize(1);
         assertThat(captor.getValue().get(0).getPrice()).isEqualTo(438_000_000L);
 
-        InOrder order = inOrder(collector, priceHistoryRepository, alertService);
+        InOrder order = inOrder(collector, priceHistoryRepository);
         order.verify(collector).collect();
         order.verify(priceHistoryRepository).saveAll(any());
-        order.verify(alertService).checkAndNotify();
     }
 
     @Test
@@ -793,6 +792,84 @@ class CollectServiceTest {
         // then
         then(collector).should().collect();
         then(alertService).should().checkAndNotify();
+    }
+
+    @Test
+    @DisplayName("목표가 알림은 재시도까지 모든 출처를 저장한 뒤 한 번만 확인한다")
+    void collectAllWithRetry_checksAlertsOnceAfterEverySource() {
+        PriceCollector retried = givenTwoSources();
+        given(collector.collect()).willReturn(List.of(samplePrice()));
+        given(retried.collect()).willThrow(dnsFailure()).willReturn(List.of(samplePrice()));
+
+        collectService.collectAllWithRetry();
+
+        InOrder order = inOrder(collector, retried, priceHistoryRepository, alertService);
+        order.verify(collector).collect();
+        order.verify(retried, org.mockito.Mockito.times(2)).collect();
+        order.verify(priceHistoryRepository).saveAll(any());
+        order.verify(alertService).checkAndNotify();
+        then(alertService).shouldHaveNoMoreInteractions();
+    }
+
+    @Test
+    @DisplayName("저장에 성공한 출처가 없으면 지난 시세로 목표가 알림을 확인하지 않는다")
+    void collectAll_nothingSaved_doesNotCheckAlerts() {
+        given(crawlSourceRepository.findAllByActiveTrue()).willReturn(List.of(source));
+        given(collectorRegistry.find("동부회원권")).willReturn(Optional.of(collector));
+        given(collector.collect()).willThrow(new CollectException("동부회원권 파싱 실패: 행 없음"));
+        given(collectRunRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        collectService.collectAll();
+
+        then(alertService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @DisplayName("수집기가 예상하지 못한 예외를 던져도 나머지 출처를 수집한다")
+    void collectAll_unexpectedCollectorError_collectsRemainingSources(CapturedOutput output) {
+        PriceCollector next = givenTwoSources();
+        given(collector.collect()).willThrow(new IllegalStateException("예상 밖 응답"));
+        given(next.collect()).willReturn(List.of(samplePrice()));
+
+        collectService.collectAll();
+
+        assertThat(savedRunStatuses()).containsExactly(CollectStatus.FAIL, CollectStatus.SUCCESS);
+        assertThat(output).contains("수집 실패: 예상 밖 응답");
+        then(alertService).should().checkAndNotify();
+    }
+
+    @Test
+    @DisplayName("알림 확인이나 급감 확인이 실패해도 나머지 수집과 마무리를 진행한다")
+    void collectAll_followUpFailure_finishesRun(CapturedOutput output) {
+        PriceCollector next = givenTwoSources();
+        given(collector.collect()).willReturn(List.of(samplePrice()));
+        given(next.collect()).willReturn(List.of(samplePrice()));
+        org.mockito.BDDMockito.willThrow(new IllegalStateException("급감 조회 실패"))
+                .given(anomalyDetectionService).checkCollectDrop(any(), any());
+        org.mockito.BDDMockito.willThrow(new IllegalStateException("알림 저장 실패"))
+                .given(alertService).checkAndNotify();
+
+        collectService.collectAll();
+
+        then(next).should().collect();
+        then(anomalyDetectionService).should().checkPriceOutliers();
+        then(batchHeartbeatService).should().recordSuccess(
+                org.mockito.ArgumentMatchers.eq(BatchHeartbeatService.COLLECT_BATCH),
+                org.mockito.ArgumentMatchers.anyLong());
+        assertThat(output).contains("수집량 급감 확인 실패", "목표가 알림 확인 실패");
+    }
+
+    private PriceCollector givenTwoSources() {
+        CrawlSource second = CrawlSource.builder()
+                .name("동아골프").baseUrl("https://example.com")
+                .crawlType(CrawlType.JSOUP).active(true)
+                .build();
+        PriceCollector secondCollector = org.mockito.Mockito.mock(PriceCollector.class);
+        given(crawlSourceRepository.findAllByActiveTrue()).willReturn(List.of(source, second));
+        given(collectorRegistry.find("동부회원권")).willReturn(Optional.of(collector));
+        given(collectorRegistry.find("동아골프")).willReturn(Optional.of(secondCollector));
+        given(collectRunRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        return secondCollector;
     }
 
     @Test
