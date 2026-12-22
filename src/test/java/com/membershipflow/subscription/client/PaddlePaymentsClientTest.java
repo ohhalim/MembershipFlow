@@ -19,6 +19,7 @@ import com.membershipflow.common.exception.ErrorCode;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import java.net.SocketTimeoutException;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -248,6 +249,51 @@ class PaddlePaymentsClientTest {
                 client.cancelSubscription("sub_test");
 
         assertThat(result.effectiveAt()).isNotNull();
+        server.verify();
+    }
+
+    @Test
+    void cancelSubscriptionImmediately_returnsCanceledTime() {
+        server.expect(requestTo("https://sandbox-api.paddle.com/subscriptions/sub_test/cancel"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {"effective_from":"immediately"}
+                        """, JsonCompareMode.STRICT))
+                .andRespond(withSuccess("""
+                        {
+                          "data":{
+                            "id":"sub_test",
+                            "status":"canceled",
+                            "canceled_at":"2026-09-25T01:00:00Z",
+                            "scheduled_change":null
+                          }
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        PaddlePaymentsClient.CancellationResult result =
+                client.cancelSubscriptionImmediately("sub_test");
+
+        assertThat(result.effectiveAt()).isEqualTo(LocalDateTime.of(2026, 9, 25, 10, 0));
+        server.verify();
+    }
+
+    @Test
+    void cancelSubscriptionImmediately_rejectsResponseThatIsNotCanceled() {
+        server.expect(requestTo("https://sandbox-api.paddle.com/subscriptions/sub_test/cancel"))
+                .andRespond(withSuccess("""
+                        {
+                          "data":{
+                            "id":"sub_test",
+                            "status":"past_due",
+                            "canceled_at":null,
+                            "scheduled_change":null
+                          }
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.cancelSubscriptionImmediately("sub_test"))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(
+                        exception.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_STATUS_CHECK_FAILED));
         server.verify();
     }
 

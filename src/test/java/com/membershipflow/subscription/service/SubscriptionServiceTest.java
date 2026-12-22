@@ -193,7 +193,7 @@ class SubscriptionServiceTest {
         LocalDateTime serviceEndsAt = LocalDateTime.of(2026, 9, 24, 10, 0);
         given(cancellationStateService.prepare(member.getId())).willReturn(
                 new SubscriptionCancellationStateService.CancellationContext(
-                        PaymentProvider.PADDLE, "sub_test"));
+                        PaymentProvider.PADDLE, "sub_test", false));
         given(paddlePaymentsClient.cancelSubscription("sub_test"))
                 .willReturn(new PaddlePaymentsClient.CancellationResult(serviceEndsAt));
         var expected = new com.membershipflow.subscription.dto.CancelResponse(
@@ -207,6 +207,44 @@ class SubscriptionServiceTest {
         then(paddlePaymentsClient).should().cancelSubscription("sub_test");
         then(cancellationStateService).should()
                 .completePaddle(member.getId(), serviceEndsAt);
+    }
+
+    @Test
+    @DisplayName("결제 실패나 일시정지 상태의 Paddle 구독 해지는 즉시 해지로 요청한다")
+    void cancel_unpaidPaddleSubscription_cancelsImmediately() {
+        LocalDateTime canceledAt = LocalDateTime.of(2026, 9, 25, 10, 0);
+        given(cancellationStateService.prepare(member.getId())).willReturn(
+                new SubscriptionCancellationStateService.CancellationContext(
+                        PaymentProvider.PADDLE, "sub_test", true));
+        given(paddlePaymentsClient.cancelSubscriptionImmediately("sub_test"))
+                .willReturn(new PaddlePaymentsClient.CancellationResult(canceledAt));
+        var expected = new com.membershipflow.subscription.dto.CancelResponse(
+                1L, SubscriptionStatus.CANCELLED, canceledAt, canceledAt);
+        given(cancellationStateService.completePaddleImmediately(
+                member.getId(), "sub_test", canceledAt)).willReturn(expected);
+
+        var result = subscriptionService.cancel(member.getId());
+
+        assertThat(result).isEqualTo(expected);
+        then(paddlePaymentsClient).should(never()).cancelSubscription(anyString());
+    }
+
+    @Test
+    @DisplayName("Paddle 결제가 완료되지 않은 구독이 있으면 결제 준비를 차단한다")
+    void prepare_unpaidPaddleSubscription_throwsBeforeAttemptCreation() {
+        Subscription unpaid = Subscription.paddle(member, plan, "ctm_test", "sub_test",
+                LocalDateTime.now().minusMonths(1), LocalDateTime.now().minusHours(1));
+        unpaid.syncPaddlePastDue(LocalDateTime.now());
+        given(memberRepository.findByIdForUpdate(member.getId())).willReturn(Optional.of(member));
+        given(planRepository.findByIdAndActiveTrue(1L)).willReturn(Optional.of(plan));
+        given(subscriptionRepository.findByMemberId(member.getId())).willReturn(Optional.of(unpaid));
+
+        assertThatThrownBy(() -> subscriptionService.prepare(member.getId(), 1L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.SUBSCRIPTION_CANCEL_REQUIRED);
+
+        then(billingAttemptRepository).should(never()).save(any());
     }
 
     @Test
