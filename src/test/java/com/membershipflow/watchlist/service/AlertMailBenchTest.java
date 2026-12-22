@@ -209,6 +209,9 @@ class AlertMailBenchTest {
             }
         }
         write("앱이 남긴 발송 실패 로그 " + failures);
+        write("스레드 생성 실패(OutOfMemoryError) " + lines.stream()
+                .filter(line -> line.startsWith("java.lang.OutOfMemoryError")
+                        || line.startsWith("Caused by: java.lang.OutOfMemoryError")).count());
         lines.stream().filter(line -> line.startsWith("CHECK_DONE")).forEach(this::write);
         lines.stream().filter(line -> line.startsWith("PEAK_THREADS"))
                 .reduce((first, second) -> second).ifPresent(this::write);
