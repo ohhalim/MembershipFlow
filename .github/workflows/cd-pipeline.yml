@@ -105,9 +105,11 @@ jobs:
             cd /opt/membershipflow
             echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
             docker compose pull backend
+            docker compose run --rm --no-deps nginx nginx -t
             bash wait-for-backend-health.sh
             docker compose up -d node-exporter
             docker compose restart nginx
+            curl -fsS -o /dev/null --max-time 5 --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1/
 
             for required_key in \
               OBSERVABILITY_BIND_ADDRESS \
