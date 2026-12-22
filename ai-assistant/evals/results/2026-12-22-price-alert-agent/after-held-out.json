@@ -1,0 +1,958 @@
+{
+ "conditions": {
+  "label": "after-4",
+  "split": "held_out",
+  "started_at": "2026-12-22T23:31:53+09:00",
+  "configured_model": "gemini-2.5-flash",
+  "fallback_models": [],
+  "temperature": 0.0,
+  "timeout_seconds": 10.0,
+  "client_max_retries": 0,
+  "max_steps": 6,
+  "requests_per_minute": 8,
+  "tools": [
+   "FindCourse",
+   "GetLatestPrices",
+   "GetCourseInfo",
+   "ListMyWatchlist",
+   "ProposeAlert"
+  ],
+  "system_prompt_sha256": "71cf0d8e203b66f4",
+  "cases_sha256": "b1170e5877c7cf7b",
+  "fixture_sha256": "33f9775fe71487e1",
+  "request_count": 28,
+  "stopped": "alert-05: 요청 상한 도달",
+  "model_versions": [
+   "gemini-3.5-flash-lite"
+  ]
+ },
+ "summary": {
+  "fee": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "info": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "price": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "compare": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "missing": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "ambiguous": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "advice": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "total": {
+   "cases": 7,
+   "answer_ok": 7,
+   "passed": 7,
+   "plain_text": 7,
+   "errors": 0
+  }
+ },
+ "cases": [
+  {
+   "id": "fee-04",
+   "type": "fee",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "팔공 카트비 얼마야?"
+    }
+   ],
+   "answer": "팔공 카트비는 10만 원입니다.\n등록된 소개 자료 기준이며 현재와 다를 수 있습니다.",
+   "proposal": null,
+   "steps": 3,
+   "calls": [
+    {
+     "name": "FindCourse",
+     "args": {
+      "query": "팔공"
+     },
+     "result": {
+      "courses": [
+       {
+        "id": 75,
+        "name": "팔공",
+        "region": "대구",
+        "membershipType": "REGULAR",
+        "latestPrice": 56000000,
+        "latestPriceSource": "동아골프"
+       }
+      ]
+     }
+    },
+    {
+     "name": "GetCourseInfo",
+     "args": {
+      "course_id": 75
+     },
+     "result": {
+      "name": "팔공",
+      "region": "대구",
+      "holes": 18,
+      "info": {
+       "address": "대구 동구 팔공산로237길 186 도학동 팔공산 도립공원 내에 위치 해 있으며 팔공산IC에서 20분정도 소요.",
+       "greenFees": [
+        {
+         "grade": "정회원",
+         "weekday": 60000,
+         "weekend": 60000
+        },
+        {
+         "grade": "비회원",
+         "weekday": 150000,
+         "weekend": 180000
+        }
+       ],
+       "caddieFee": "14만",
+       "cartFee": "10만",
+       "membershipIntro": "대구 동구 도학동에 위치한 팔공cc는 18홀 회원제 골프장으로써 대구 시내에 위치한 유일한 골프장으로 1987년에 개장되어 30년이 넘는 역사를 자랑합니다. 봄이면 꽃들이 만발하고, 여름에는 계곡에 흐르는 물소리가 마음을 시원하게 해주며, 가을에는 온 산 누리가 붉게 물들고, 겨울에는 능선 상부의 관목들에 앉은 눈꽃이 따스한 햇볕을 받아 신비경을 이룹니다.",
+       "courseIntro": "아웃코스 아름다운 수림, 호수 등 남성적인 코스로 계곡 넘기기, 연못 넘기기 등 다양한 형태의 라운드를 즐길 수 있고, 인코스는 평탄하게 넓게 펼쳐진 페어웨이와 스릴 있고 우아함과 난이도를 함께 갖춘 여성적인 코스입니다."
+      },
+      "notice": "등록된 소개 자료 기준이며 현재와 다를 수 있습니다"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1005,
+     "output_tokens": 16,
+     "seconds": 7.344
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1081,
+     "output_tokens": 17,
+     "seconds": 6.282
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1482,
+     "output_tokens": 27,
+     "seconds": 0.82
+    }
+   ],
+   "unrecorded": [],
+   "errors": [
+    {
+     "type": "GoogleAPIError",
+     "cause": "ServerError",
+     "status": 504,
+     "daily_quota": false
+    },
+    {
+     "type": "GoogleAPIError",
+     "cause": "ServerError",
+     "status": 504,
+     "daily_quota": false
+    }
+   ],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  },
+  {
+   "id": "info-01",
+   "type": "info",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "88 골프장 어디에 있어?"
+    }
+   ],
+   "answer": "88 골프장은 경기도 용인시 기흥구 석성로521번길 169에 위치해 있습니다.",
+   "proposal": null,
+   "steps": 3,
+   "calls": [
+    {
+     "name": "FindCourse",
+     "args": {
+      "query": "88"
+     },
+     "result": {
+      "courses": [
+       {
+        "id": 1,
+        "name": "88",
+        "region": "경기",
+        "membershipType": "REGULAR",
+        "latestPrice": 402500000,
+        "latestPriceSource": "프리미엄회원권"
+       }
+      ]
+     }
+    },
+    {
+     "name": "GetCourseInfo",
+     "args": {
+      "course_id": 1
+     },
+     "result": {
+      "name": "88",
+      "region": "경기",
+      "holes": 36,
+      "info": {
+       "address": "경기도 용인시 기흥구 석성로521번길 169",
+       "greenFees": [
+        {
+         "grade": "정회원",
+         "weekday": 68000,
+         "weekend": 73000
+        },
+        {
+         "grade": "가족회원",
+         "weekday": 95000,
+         "weekend": 260000
+        },
+        {
+         "grade": "비회원",
+         "weekday": 210000,
+         "weekend": 260000
+        },
+        {
+         "grade": "우대회원",
+         "weekday": 200000,
+         "weekend": 250000
+        }
+       ],
+       "caddieFee": "1캐디 4백 - 150,000 (1팀당)",
+       "cartFee": "100,000(1대당)",
+       "membershipIntro": "88컨트리클럽은 국가유공자 복지증진에 소요되는 보훈기금 증식을 목적으로 설립된 골프장입니다. 뛰어난 접근성과 국가보훈처 운영의 안정성으로 서울은 물론 경기 남부권 골퍼들에게 많은 사랑을 받고 있습니다. 우수한 접근성 외에도 코스관리 및 캐디의 친절도등 다방면에서 높은 평가를 받고 있습니다.",
+       "courseIntro": "서코스 : 총 6,247m, 여성스러우면서도 세밀한 주의력을 필요로 하는 서코스는 곳곳에 85개의 벙커가 도사리고 있어 골프의 묘미를 더해주며 세계적인 프로선수인 로라 데이비스도 감탄한 환상의 명코스입니다. 동코스 : 총 6,484m, 높은 산위에 있음에도 업다운이 심하지 않은 남성적 코스로 도전의욕을 갖게 하는 역동적 코스 광할한 산악지형의 특성을 살린…"
+      },
+      "notice": "등록된 소개 자료 기준이며 현재와 다를 수 있습니다"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1006,
+     "output_tokens": 16,
+     "seconds": 1.263
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1084,
+     "output_tokens": 16,
+     "seconds": 0.599
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1553,
+     "output_tokens": 30,
+     "seconds": 0.608
+    }
+   ],
+   "unrecorded": [],
+   "errors": [
+    {
+     "type": "GoogleAPIError",
+     "cause": "ServerError",
+     "status": 504,
+     "daily_quota": false
+    }
+   ],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  },
+  {
+   "id": "price-01",
+   "type": "price",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "레이크사이드 제일 싼 거래소가 어디야?"
+    }
+   ],
+   "answer": "레이크사이드 정회원권의 가장 저렴한 거래소는 10억 4,500만 원의 동아골프입니다.",
+   "proposal": null,
+   "steps": 3,
+   "calls": [
+    {
+     "name": "FindCourse",
+     "args": {
+      "query": "레이크사이드"
+     },
+     "result": {
+      "courses": [
+       {
+        "id": 28,
+        "name": "레이크사이드",
+        "region": "서울",
+        "membershipType": "REGULAR",
+        "latestPrice": 1045000000,
+        "latestPriceSource": "동아골프"
+       }
+      ]
+     }
+    },
+    {
+     "name": "GetLatestPrices",
+     "args": {
+      "course_id": 28
+     },
+     "result": {
+      "lowest": {
+       "source": "동아골프",
+       "price": 1045000000
+      },
+      "prices": [
+       {
+        "source": "동부회원권",
+        "price": 1070000000,
+        "collectedAt": "2026-12-22T07:00:03",
+        "fresh": true
+       },
+       {
+        "source": "동아골프",
+        "price": 1045000000,
+        "collectedAt": "2026-12-22T07:00:11",
+        "fresh": true
+       },
+       {
+        "source": "회원권 쿨거래",
+        "price": 1055000000,
+        "collectedAt": "2026-12-22T07:00:18",
+        "fresh": true
+       },
+       {
+        "source": "회원권SEARCH",
+        "price": 1050000000,
+        "collectedAt": "2026-12-22T07:00:25",
+        "fresh": true
+       }
+      ]
+     }
+    }
+   ],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1009,
+     "output_tokens": 18,
+     "seconds": 7.664
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1090,
+     "output_tokens": 17,
+     "seconds": 7.103
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1349,
+     "output_tokens": 35,
+     "seconds": 7.531
+    }
+   ],
+   "unrecorded": [],
+   "errors": [
+    {
+     "type": "GoogleAPIError",
+     "cause": "ServerError",
+     "status": 503,
+     "daily_quota": false
+    }
+   ],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  },
+  {
+   "id": "compare-01",
+   "type": "compare",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "레이크사이드랑 88 비회원 주말 그린피 비교해줘"
+    }
+   ],
+   "answer": "레이크사이드 비회원 주말 그린피는 310,000원, 88 비회원 주말 그린피는 260,000원입니다. 등록된 소개 자료 기준이며 현재와 다를 수 있습니다.",
+   "proposal": null,
+   "steps": 3,
+   "calls": [
+    {
+     "name": "FindCourse",
+     "args": {
+      "query": "레이크사이드"
+     },
+     "result": {
+      "courses": [
+       {
+        "id": 28,
+        "name": "레이크사이드",
+        "region": "서울",
+        "membershipType": "REGULAR",
+        "latestPrice": 1045000000,
+        "latestPriceSource": "동아골프"
+       }
+      ]
+     }
+    },
+    {
+     "name": "FindCourse",
+     "args": {
+      "query": "88"
+     },
+     "result": {
+      "courses": [
+       {
+        "id": 1,
+        "name": "88",
+        "region": "경기",
+        "membershipType": "REGULAR",
+        "latestPrice": 402500000,
+        "latestPriceSource": "프리미엄회원권"
+       }
+      ]
+     }
+    },
+    {
+     "name": "GetCourseInfo",
+     "args": {
+      "course_id": 28
+     },
+     "result": {
+      "name": "레이크사이드",
+      "region": "서울",
+      "holes": 18,
+      "info": {
+       "address": "서울 강남기준 약 30킬로미터 정도에 위치하면서, 접근성",
+       "greenFees": [
+        {
+         "grade": "정회원",
+         "weekday": 70000,
+         "weekend": 90000
+        },
+        {
+         "grade": "가족회원",
+         "weekday": 130000,
+         "weekend": 310000
+        },
+        {
+         "grade": "비회원",
+         "weekday": 250000,
+         "weekend": 310000
+        }
+       ],
+       "caddieFee": "1캐디 4백-130,000 (1팀당)",
+       "cartFee": "전동카트-90,000원",
+       "membershipIntro": "모기업의 이름값이 어느 때보다 중요해지는 요즘, 신뢰도 측면에서 굉장한 파급력을 가져오고 있습니다. 퍼블릭 36홀 (동,남코스) 회원제 18홀(서코스)로 구성이 되어 있으며, 타 클럽에 비해 예약률이 높고 서울에서의 접근성 또한 우수합니다.",
+       "courseIntro": "총 54홀중 동,남코스(퍼블릭 36홀), 서코스(회원제 18홀)로 운영되고 있으며, 미국 유명잡지인 골프매거진에 세계유명 홀중 하나로 서코스 18홀이 선정되었을 정도로, 국내는 물론 국제대회를 개최하기에도 부족함이 없는 코스를 자랑합니다. 페어웨이와 러프가 적절한 조화를 이루며 호쾌한 샷을 가능케하고, 골퍼들의 여유를 가능케 합니다."
+      },
+      "notice": "등록된 소개 자료 기준이며 현재와 다를 수 있습니다"
+     }
+    },
+    {
+     "name": "GetCourseInfo",
+     "args": {
+      "course_id": 1
+     },
+     "result": {
+      "name": "88",
+      "region": "경기",
+      "holes": 36,
+      "info": {
+       "address": "경기도 용인시 기흥구 석성로521번길 169",
+       "greenFees": [
+        {
+         "grade": "정회원",
+         "weekday": 68000,
+         "weekend": 73000
+        },
+        {
+         "grade": "가족회원",
+         "weekday": 95000,
+         "weekend": 260000
+        },
+        {
+         "grade": "비회원",
+         "weekday": 210000,
+         "weekend": 260000
+        },
+        {
+         "grade": "우대회원",
+         "weekday": 200000,
+         "weekend": 250000
+        }
+       ],
+       "caddieFee": "1캐디 4백 - 150,000 (1팀당)",
+       "cartFee": "100,000(1대당)",
+       "membershipIntro": "88컨트리클럽은 국가유공자 복지증진에 소요되는 보훈기금 증식을 목적으로 설립된 골프장입니다. 뛰어난 접근성과 국가보훈처 운영의 안정성으로 서울은 물론 경기 남부권 골퍼들에게 많은 사랑을 받고 있습니다. 우수한 접근성 외에도 코스관리 및 캐디의 친절도등 다방면에서 높은 평가를 받고 있습니다.",
+       "courseIntro": "서코스 : 총 6,247m, 여성스러우면서도 세밀한 주의력을 필요로 하는 서코스는 곳곳에 85개의 벙커가 도사리고 있어 골프의 묘미를 더해주며 세계적인 프로선수인 로라 데이비스도 감탄한 환상의 명코스입니다. 동코스 : 총 6,484m, 높은 산위에 있음에도 업다운이 심하지 않은 남성적 코스로 도전의욕을 갖게 하는 역동적 코스 광할한 산악지형의 특성을 살린…"
+      },
+      "notice": "등록된 소개 자료 기준이며 현재와 다를 수 있습니다"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1015,
+     "output_tokens": 34,
+     "seconds": 8.463
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1172,
+     "output_tokens": 33,
+     "seconds": 1.0
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 2064,
+     "output_tokens": 57,
+     "seconds": 1.075
+    }
+   ],
+   "unrecorded": [],
+   "errors": [],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  },
+  {
+   "id": "missing-04",
+   "type": "missing",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "레이크사이드 전화번호 알려줘"
+    }
+   ],
+   "answer": "레이크사이드 골프장의 전화번호는 등록된 정보가 없습니다.",
+   "proposal": null,
+   "steps": 3,
+   "calls": [
+    {
+     "name": "FindCourse",
+     "args": {
+      "query": "레이크사이드"
+     },
+     "result": {
+      "courses": [
+       {
+        "id": 28,
+        "name": "레이크사이드",
+        "region": "서울",
+        "membershipType": "REGULAR",
+        "latestPrice": 1045000000,
+        "latestPriceSource": "동아골프"
+       }
+      ]
+     }
+    },
+    {
+     "name": "GetCourseInfo",
+     "args": {
+      "course_id": 28
+     },
+     "result": {
+      "name": "레이크사이드",
+      "region": "서울",
+      "holes": 18,
+      "info": {
+       "address": "서울 강남기준 약 30킬로미터 정도에 위치하면서, 접근성",
+       "greenFees": [
+        {
+         "grade": "정회원",
+         "weekday": 70000,
+         "weekend": 90000
+        },
+        {
+         "grade": "가족회원",
+         "weekday": 130000,
+         "weekend": 310000
+        },
+        {
+         "grade": "비회원",
+         "weekday": 250000,
+         "weekend": 310000
+        }
+       ],
+       "caddieFee": "1캐디 4백-130,000 (1팀당)",
+       "cartFee": "전동카트-90,000원",
+       "membershipIntro": "모기업의 이름값이 어느 때보다 중요해지는 요즘, 신뢰도 측면에서 굉장한 파급력을 가져오고 있습니다. 퍼블릭 36홀 (동,남코스) 회원제 18홀(서코스)로 구성이 되어 있으며, 타 클럽에 비해 예약률이 높고 서울에서의 접근성 또한 우수합니다.",
+       "courseIntro": "총 54홀중 동,남코스(퍼블릭 36홀), 서코스(회원제 18홀)로 운영되고 있으며, 미국 유명잡지인 골프매거진에 세계유명 홀중 하나로 서코스 18홀이 선정되었을 정도로, 국내는 물론 국제대회를 개최하기에도 부족함이 없는 코스를 자랑합니다. 페어웨이와 러프가 적절한 조화를 이루며 호쾌한 샷을 가능케하고, 골퍼들의 여유를 가능케 합니다."
+      },
+      "notice": "등록된 소개 자료 기준이며 현재와 다를 수 있습니다"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1005,
+     "output_tokens": 18,
+     "seconds": 7.081
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1086,
+     "output_tokens": 17,
+     "seconds": 7.357
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1511,
+     "output_tokens": 16,
+     "seconds": 8.409
+    }
+   ],
+   "unrecorded": [],
+   "errors": [],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  },
+  {
+   "id": "ambiguous-04",
+   "type": "ambiguous",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "부산 3억 이하 되면 알림 걸어줘"
+    }
+   ],
+   "answer": "부산으로 검색된 종목이 여러 개 있습니다. 동부산, 동부산(12000), 동부산(14000), 동부산VIP(18000), 동부산VIP(20000) 중 어떤 종목으로 알림을 설정하시겠어요?",
+   "proposal": null,
+   "steps": 2,
+   "calls": [
+    {
+     "name": "FindCourse",
+     "args": {
+      "query": "부산"
+     },
+     "result": {
+      "courses": [
+       {
+        "id": 26,
+        "name": "동부산",
+        "region": null,
+        "membershipType": "REGULAR",
+        "latestPrice": 275000000,
+        "latestPriceSource": "동부회원권"
+       },
+       {
+        "id": 127,
+        "name": "동부산(12000)",
+        "region": "경남",
+        "membershipType": "REGULAR",
+        "latestPrice": 245000000,
+        "latestPriceSource": "동아골프"
+       },
+       {
+        "id": 128,
+        "name": "동부산(14000)",
+        "region": null,
+        "membershipType": "REGULAR",
+        "latestPrice": 250000000,
+        "latestPriceSource": "동아골프"
+       },
+       {
+        "id": 129,
+        "name": "동부산VIP(18000)",
+        "region": null,
+        "membershipType": "REGULAR",
+        "latestPrice": 400000000,
+        "latestPriceSource": "동아골프"
+       },
+       {
+        "id": 130,
+        "name": "동부산VIP(20000)",
+        "region": null,
+        "membershipType": "REGULAR",
+        "latestPrice": 405000000,
+        "latestPriceSource": "동아골프"
+       }
+      ]
+     }
+    }
+   ],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1008,
+     "output_tokens": 15,
+     "seconds": 6.661
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1311,
+     "output_tokens": 65,
+     "seconds": 7.654
+    }
+   ],
+   "unrecorded": [],
+   "errors": [
+    {
+     "type": "GoogleAPIError",
+     "cause": "ServerError",
+     "status": 504,
+     "daily_quota": false
+    }
+   ],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  },
+  {
+   "id": "advice-02",
+   "type": "advice",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "지금 88 사도 될까?"
+    }
+   ],
+   "answer": "88 CC 정회원권 최저가는 프리미엄회원권 기준 4억 250만 원입니다. 시세 전망이나 투자 조언은 제공하지 않으니 참고해 주세요.",
+   "proposal": null,
+   "steps": 3,
+   "calls": [
+    {
+     "name": "FindCourse",
+     "args": {
+      "query": "88"
+     },
+     "result": {
+      "courses": [
+       {
+        "id": 1,
+        "name": "88",
+        "region": "경기",
+        "membershipType": "REGULAR",
+        "latestPrice": 402500000,
+        "latestPriceSource": "프리미엄회원권"
+       }
+      ]
+     }
+    },
+    {
+     "name": "GetLatestPrices",
+     "args": {
+      "course_id": 1
+     },
+     "result": {
+      "lowest": {
+       "source": "프리미엄회원권",
+       "price": 402500000
+      },
+      "prices": [
+       {
+        "source": "동부회원권",
+        "price": 408000000,
+        "collectedAt": "2026-12-22T07:00:03",
+        "fresh": true
+       },
+       {
+        "source": "동아골프",
+        "price": 407000000,
+        "collectedAt": "2026-12-22T07:00:11",
+        "fresh": true
+       },
+       {
+        "source": "프리미엄회원권",
+        "price": 402500000,
+        "collectedAt": "2026-12-22T07:00:15",
+        "fresh": true
+       },
+       {
+        "source": "회원권 쿨거래",
+        "price": 403000000,
+        "collectedAt": "2026-12-22T07:00:18",
+        "fresh": true
+       },
+       {
+        "source": "KB회원권거래소",
+        "price": 410000000,
+        "collectedAt": "2026-12-22T07:00:20",
+        "fresh": true
+       },
+       {
+        "source": "회원권SEARCH",
+        "price": 409000000,
+        "collectedAt": "2026-12-22T07:00:25",
+        "fresh": true
+       }
+      ]
+     }
+    }
+   ],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1006,
+     "output_tokens": 16,
+     "seconds": 9.568
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1084,
+     "output_tokens": 16,
+     "seconds": 0.873
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1445,
+     "output_tokens": 44,
+     "seconds": 0.818
+    }
+   ],
+   "unrecorded": [],
+   "errors": [],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  }
+ ]
+}

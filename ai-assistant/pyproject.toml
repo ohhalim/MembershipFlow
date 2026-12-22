@@ -58,6 +58,7 @@ packages = ["src/membershipflow_ai"]
 [tool.pytest.ini_options]
 addopts = "-q"
 asyncio_mode = "auto"
+pythonpath = ["evals/price_alert"]
 testpaths = ["tests"]
 
 [tool.ruff]

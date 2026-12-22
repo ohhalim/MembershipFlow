@@ -43,12 +43,14 @@ class FakeBackend:
         subscriber: bool = False,
         watchlist: list[dict[str, Any]] | None = None,
         fail_paths: Iterable[str] = (),
+        course_info: dict[str, Any] | None = None,
     ) -> None:
         self.token = token
         self.member_id = member_id
         self.subscriber = subscriber
         self.watchlist = watchlist or []
         self.fail_paths = set(fail_paths)
+        self.course_info = course_info
         self.requests: list[httpx.Request] = []
 
     def transport(self) -> httpx.MockTransport:
@@ -74,7 +76,7 @@ class FakeBackend:
             hits = [course for course in COURSES if query and query in course["name"]]
             return httpx.Response(200, json={"content": hits, "page": {"totalElements": len(hits)}})
         if path == "/api/v1/courses/10":
-            return httpx.Response(200, json={**COURSES[0], "watchlisted": False})
+            return httpx.Response(200, json={**COURSES[0], "holes": 18, "info": self.course_info})
         if path == "/api/v1/courses/10/prices/latest":
             return httpx.Response(200, json=LATEST)
         if path == "/api/v1/watchlist":
