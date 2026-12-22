@@ -29,6 +29,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class PriceServiceTest {
@@ -133,5 +134,62 @@ class PriceServiceTest {
         assertThat(result.from()).isEqualTo(today.minusYears(1));
         assertThat(result.subscriptionRequired()).isFalse();
         verify(priceHistoryRepository).findChartByMonth(eq(1L), any(), any());
+    }
+
+    @Test
+    @DisplayName("비구독자가 과거 기간만 요청하면 시세를 조회하지 않고 구독 필요로 응답한다")
+    void getChart_nonSubscriberPastPeriod_returnsNoPoints() {
+        LocalDate to = LocalDate.now().minusDays(8);
+        given(courseRepository.findById(1L)).willReturn(Optional.of(course));
+
+        var result = priceService.getChart(1L, to.minusDays(7), to, "DAY", false);
+
+        assertThat(result.points()).isEmpty();
+        assertThat(result.subscriptionRequired()).isTrue();
+        verifyNoInteractions(priceHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("비구독자의 종료일이 과거여도 조회 시작일은 오늘 기준 7일 전이다")
+    void getChart_nonSubscriberPastEnd_clampsFromToday() {
+        LocalDate today = LocalDate.now();
+        given(courseRepository.findById(1L)).willReturn(Optional.of(course));
+        given(priceHistoryRepository.findChartByDay(eq(1L), any(), any()))
+                .willReturn(List.of());
+
+        var result = priceService.getChart(
+                1L, today.minusDays(12), today.minusDays(5), "DAY", false);
+
+        assertThat(result.from()).isEqualTo(today.minusDays(7));
+        assertThat(result.to()).isEqualTo(today.minusDays(5));
+        assertThat(result.subscriptionRequired()).isTrue();
+    }
+
+    @Test
+    @DisplayName("비구독자의 최근 7일 요청은 제한 없이 조회한다")
+    void getChart_nonSubscriberRecentPeriod_isNotLimited() {
+        LocalDate today = LocalDate.now();
+        given(courseRepository.findById(1L)).willReturn(Optional.of(course));
+        given(priceHistoryRepository.findChartByDay(eq(1L), any(), any()))
+                .willReturn(List.of());
+
+        var result = priceService.getChart(1L, today.minusDays(7), today, "DAY", false);
+
+        assertThat(result.from()).isEqualTo(today.minusDays(7));
+        assertThat(result.subscriptionRequired()).isFalse();
+    }
+
+    @Test
+    @DisplayName("구독자는 과거 기간도 그대로 조회한다")
+    void getChart_subscriberPastPeriod_isNotLimited() {
+        LocalDate to = LocalDate.now().minusDays(100);
+        given(courseRepository.findById(1L)).willReturn(Optional.of(course));
+        given(priceHistoryRepository.findChartByDay(eq(1L), any(), any()))
+                .willReturn(List.of());
+
+        var result = priceService.getChart(1L, to.minusDays(7), to, "DAY", true);
+
+        assertThat(result.from()).isEqualTo(to.minusDays(7));
+        assertThat(result.subscriptionRequired()).isFalse();
     }
 }

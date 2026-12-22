@@ -176,10 +176,19 @@ class StompAuthChannelInterceptorTest {
     }
 
     @Test
-    @DisplayName("CONNECT가 아닌 커맨드는 검증 없이 그대로 통과한다")
-    void nonConnectCommand_passesThrough() {
-        // given
+    @DisplayName("클라이언트가 보내는 SEND는 버린다")
+    void sendCommand_isDropped() {
         Message<byte[]> message = messageWithCommand(StompCommand.SEND);
+
+        assertThat(interceptor.preSend(message, channel)).isNull();
+        then(jwtTokenProvider).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @DisplayName("구독 해제는 검증 없이 그대로 통과한다")
+    void unsubscribeCommand_passesThrough() {
+        // given
+        Message<byte[]> message = messageWithCommand(StompCommand.UNSUBSCRIBE);
 
         // when
         Message<?> result = interceptor.preSend(message, channel);

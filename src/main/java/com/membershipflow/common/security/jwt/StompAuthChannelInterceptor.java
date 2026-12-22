@@ -2,6 +2,7 @@ package com.membershipflow.common.security.jwt;
 
 import java.security.Principal;
 import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.lang.NonNull;
@@ -30,6 +31,9 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class StompAuthChannelInterceptor implements ChannelInterceptor {
 
+    private static final Set<String> ALLOWED_SUBSCRIPTIONS =
+            Set.of("/user/queue/alert", "/user/queue/admin-alert");
+
     private final JwtTokenProvider jwtTokenProvider;
 
     @Override
@@ -49,7 +53,19 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
             }
         }
 
-        return message;
+        return isAllowed(accessor) ? message : null;
+    }
+
+    private boolean isAllowed(StompHeaderAccessor accessor) {
+        if (accessor == null || accessor.getCommand() == null) {
+            return true;
+        }
+        return switch (accessor.getCommand()) {
+            case SEND -> false;
+            case SUBSCRIBE -> accessor.getUser() != null
+                    && ALLOWED_SUBSCRIPTIONS.contains(accessor.getDestination());
+            default -> true;
+        };
     }
 
     private String resolveToken(StompHeaderAccessor accessor) {
