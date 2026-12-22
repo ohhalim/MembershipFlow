@@ -205,6 +205,20 @@ class AuthControllerTest {
     }
 
     @Test
+    @DisplayName("이미 교체된 토큰으로 refresh하면 401을 반환하고 브라우저의 새 쿠키는 지우지 않는다")
+    void refresh_withRotatedToken_keepsBrowserCookie() throws Exception {
+        given(refreshTokenService.rotate("old-refresh")).willReturn(Optional.empty());
+        OAuth2UserPrincipal p = principal(1L, "test@example.com", "홍길동");
+        var auth = new UsernamePasswordAuthenticationToken(p, null, p.getAuthorities());
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .with(authentication(auth))
+                        .cookie(new Cookie("refresh_token", "old-refresh")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(cookie().doesNotExist("refresh_token"));
+    }
+
+    @Test
     @DisplayName("refresh_token 쿠키가 없으면 refresh는 401을 반환한다")
     void refresh_withoutCookie_returns401() throws Exception {
         // given
