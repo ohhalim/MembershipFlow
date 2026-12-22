@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableBinding, RunnableWithFallbacks
 from price_alert_fakes import (
@@ -35,6 +36,7 @@ def test_tool_names_match_dispatch_names() -> None:
     assert [tool_name(schema) for schema in TOOL_SCHEMAS] == [
         "FindCourse",
         "GetLatestPrices",
+        "GetCourseInfo",
         "ListMyWatchlist",
         "ProposeAlert",
     ]
@@ -62,7 +64,9 @@ async def test_find_price_and_propose_alert_flow() -> None:
     results = tool_results(model.inputs[-1])
     assert results[0]["courses"][0]["name"] == "레이크사이드CC"
     assert [price["source"] for price in results[1]["prices"]] == ["동부회원권", "에이스회원권"]
+    assert results[1]["lowest"] == {"source": "동부회원권", "price": 120_000_000}
     assert results[2]["alreadyBelowTarget"] is False
+    assert results[2]["saved"] is False
     assert results[2]["subscriber"] is False
 
 
@@ -139,6 +143,42 @@ async def test_backend_failure_is_reported_to_model() -> None:
 
     assert reply.text == "지금은 조회할 수 없습니다."
     assert "시세 서버 조회에 실패" in tool_results(model.inputs[-1])[0]["error"]
+
+
+async def test_lowest_price_ignores_stale_and_empty_prices() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        rows = {
+            "1": [
+                {"sourceName": "오래된 곳", "price": 1, "fresh": False},
+                {"sourceName": "빈 곳", "price": None, "fresh": True},
+                {"sourceName": "비싼 곳", "price": 30, "fresh": True},
+                {"sourceName": "싼 곳", "price": 20, "fresh": True},
+            ],
+            "2": [],
+        }
+        return httpx.Response(200, json=rows[request.url.path.split("/")[4]])
+
+    async with BackendClient("http://backend", "t", transport=httpx.MockTransport(respond)) as api:
+        executor = ToolExecutor(api)
+        found = await executor.run("GetLatestPrices", {"course_id": 1})
+        empty = await executor.run("GetLatestPrices", {"course_id": 2})
+
+    assert found["lowest"] == {"source": "싼 곳", "price": 20}
+    assert len(found["prices"]) == 4
+    assert empty == {"lowest": None, "prices": []}
+
+
+async def test_split_text_blocks_are_joined_without_line_breaks() -> None:
+    blocks = [
+        {"type": "text", "text": "현재가는 1억 2,0"},
+        {"type": "text", "text": "00만 원입니다.\n등록 버튼을 눌러 주세요."},
+    ]
+    async with backend_client(FakeBackend()) as api:
+        reply = await PriceAlertAgent(scripted_model(AIMessage(content=blocks)), 6).reply(
+            [HumanMessage("레이크사이드 얼마야")], ToolExecutor(api)
+        )
+
+    assert reply.text == "현재가는 1억 2,000만 원입니다.\n등록 버튼을 눌러 주세요."
 
 
 async def test_stops_after_max_steps() -> None:

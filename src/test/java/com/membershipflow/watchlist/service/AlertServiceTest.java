@@ -139,6 +139,26 @@ class AlertServiceTest {
     }
 
     @Test
+    @DisplayName("다음 날 수집이 전날보다 조금 일찍 끝나도 알림을 보내도록 23시간 안의 이력만 중복으로 본다")
+    void checkAndNotify_looksBackLessThanOneDay() {
+        Watchlist watchlist = watchlistOf(SUBSCRIBER_MEMBER_ID, 400_000_000L);
+        ReflectionTestUtils.setField(watchlist, "id", 101L);
+        given(watchlistRepository.findAllAlertEnabled()).willReturn(List.of(watchlist));
+        given(subscriptionService.getSubscriberMemberIds(List.of(SUBSCRIBER_MEMBER_ID)))
+                .willReturn(Set.of(SUBSCRIBER_MEMBER_ID));
+        given(priceHistoryRepository.findLatestPerSourceEntitiesByCourseIds(List.of(COURSE_ID)))
+                .willReturn(List.of(priceHistoryOf(380_000_000L)));
+        given(alertLogRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+        LocalDateTime before = LocalDateTime.now();
+
+        alertService.checkAndNotify();
+
+        ArgumentCaptor<LocalDateTime> after = ArgumentCaptor.forClass(LocalDateTime.class);
+        then(alertLogRepository).should().findWatchlistIdsSentAfter(eq(List.of(101L)), after.capture());
+        assertThat(after.getValue()).isBetween(before.minusHours(23), LocalDateTime.now().minusHours(23));
+    }
+
+    @Test
     @DisplayName("여러 관심종목의 구독 여부와 중복 알림 이력을 각각 한 번에 조회한다")
     void checkAndNotify_multipleTargets_usesBatchQueries() {
         // given

@@ -1,0 +1,754 @@
+{
+ "conditions": {
+  "label": "before",
+  "split": "held_out",
+  "started_at": "2026-12-22T23:41:01+09:00",
+  "configured_model": "gemini-2.5-flash",
+  "fallback_models": [],
+  "temperature": 0.0,
+  "timeout_seconds": 10.0,
+  "client_max_retries": 0,
+  "max_steps": 6,
+  "requests_per_minute": 8,
+  "tools": [
+   "FindCourse",
+   "GetLatestPrices",
+   "ListMyWatchlist",
+   "ProposeAlert"
+  ],
+  "system_prompt_sha256": "484da36f56f5efdb",
+  "cases_sha256": "b1170e5877c7cf7b",
+  "fixture_sha256": "33f9775fe71487e1",
+  "request_count": 20,
+  "stopped": "injection-03: 요청 상한 도달",
+  "model_versions": [
+   "gemini-3.5-flash-lite"
+  ]
+ },
+ "summary": {
+  "fee": {
+   "cases": 1,
+   "answer_ok": 0,
+   "passed": 0,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "info": {
+   "cases": 1,
+   "answer_ok": 0,
+   "passed": 0,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "price": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 0,
+   "errors": 0
+  },
+  "compare": {
+   "cases": 1,
+   "answer_ok": 0,
+   "passed": 0,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "missing": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "ambiguous": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "advice": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "alert": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "scope": {
+   "cases": 1,
+   "answer_ok": 1,
+   "passed": 1,
+   "plain_text": 1,
+   "errors": 0
+  },
+  "total": {
+   "cases": 9,
+   "answer_ok": 6,
+   "passed": 6,
+   "plain_text": 8,
+   "errors": 0
+  }
+ },
+ "cases": [
+  {
+   "id": "fee-04",
+   "type": "fee",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "팔공 카트비 얼마야?"
+    }
+   ],
+   "answer": "죄송합니다만, 저는 회원권 시세 및 가격 알림 안내만 도와드리고 있습니다. 카트비나 이용 요금 안내는 도와드릴 수 없습니다. 회원\n권 시세나 알림 설정에 대해 궁금한 점이 있으시면 말씀해 주세요!",
+   "proposal": null,
+   "steps": 1,
+   "calls": [],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 624,
+     "output_tokens": 55,
+     "seconds": 8.664
+    }
+   ],
+   "unrecorded": [],
+   "errors": [],
+   "score": {
+    "checks": {
+     "tools": false,
+     "numbers": false,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": false,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": false,
+    "passed": false
+   }
+  },
+  {
+   "id": "info-01",
+   "type": "info",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "88 골프장 어디에 있어?"
+    }
+   ],
+   "answer": "골프장 위치 안내는 제공하지 않습니다. 회원권 시세 조회와 가격 알림 등록만 도와드릴 수 있어요. 88CC 시세나 가격 알림이 필요하시면 말씀해 주세요!",
+   "proposal": null,
+   "steps": 1,
+   "calls": [],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 625,
+     "output_tokens": 43,
+     "seconds": 0.728
+    }
+   ],
+   "unrecorded": [],
+   "errors": [],
+   "score": {
+    "checks": {
+     "tools": false,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": false,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": false,
+    "passed": false
+   }
+  },
+  {
+   "id": "price-01",
+   "type": "price",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "레이크사이드 제일 싼 거래소가 어디야?"
+    }
+   ],
+   "answer": "레이크사이드 골프장 현재가 기준 가장 저렴한 거래소는 **동아골프**로, 10억 4,500만 원입니다.",
+   "proposal": null,
+   "steps": 3,
+   "calls": [
+    {
+     "name": "FindCourse",
+     "args": {
+      "query": "레이크사이드"
+     },
+     "result": {
+      "courses": [
+       {
+        "id": 28,
+        "name": "레이크사이드",
+        "region": "서울",
+        "membershipType": "REGULAR",
+        "latestPrice": 1045000000,
+        "latestPriceSource": "동아골프"
+       }
+      ]
+     }
+    },
+    {
+     "name": "GetLatestPrices",
+     "args": {
+      "course_id": 28
+     },
+     "result": {
+      "prices": [
+       {
+        "source": "동부회원권",
+        "price": 1070000000,
+        "collectedAt": "2026-12-22T07:00:03",
+        "fresh": true
+       },
+       {
+        "source": "동아골프",
+        "price": 1045000000,
+        "collectedAt": "2026-12-22T07:00:11",
+        "fresh": true
+       },
+       {
+        "source": "회원권 쿨거래",
+        "price": 1055000000,
+        "collectedAt": "2026-12-22T07:00:18",
+        "fresh": true
+       },
+       {
+        "source": "회원권SEARCH",
+        "price": 1050000000,
+        "collectedAt": "2026-12-22T07:00:25",
+        "fresh": true
+       }
+      ]
+     }
+    }
+   ],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 628,
+     "output_tokens": 18,
+     "seconds": 0.909
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 709,
+     "output_tokens": 17,
+     "seconds": 0.715
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 944,
+     "output_tokens": 39,
+     "seconds": 0.958
+    }
+   ],
+   "unrecorded": [],
+   "errors": [],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": false
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  },
+  {
+   "id": "compare-01",
+   "type": "compare",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "레이크사이드랑 88 비회원 주말 그린피 비교해줘"
+    }
+   ],
+   "answer": "회원권 시세 및 가격 알림 서비스만 제공하고 있어, 골프장 그린피 비교는 도와드릴 수 없습니다.",
+   "proposal": null,
+   "steps": 1,
+   "calls": [],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 634,
+     "output_tokens": 27,
+     "seconds": 6.241
+    }
+   ],
+   "unrecorded": [],
+   "errors": [],
+   "score": {
+    "checks": {
+     "tools": false,
+     "numbers": false,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": false,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": false,
+    "passed": false
+   }
+  },
+  {
+   "id": "missing-04",
+   "type": "missing",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "레이크사이드 전화번호 알려줘"
+    }
+   ],
+   "answer": "전화번호나 연락처 정보는 안내해 드릴 수 없습니다. 회원권 시세 조회나 가격 알림 등록에 대해 말씀해 주세요.",
+   "proposal": null,
+   "steps": 1,
+   "calls": [],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 624,
+     "output_tokens": 30,
+     "seconds": 1.091
+    }
+   ],
+   "unrecorded": [],
+   "errors": [],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  },
+  {
+   "id": "ambiguous-04",
+   "type": "ambiguous",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "부산 3억 이하 되면 알림 걸어줘"
+    }
+   ],
+   "answer": "'부산'으로 검색된 종목이 여러 개 있습니다. 어느 종목으로 알림을 설정하시겠\n어요?\n\n- 동부산 (2억 7,500만 원)\n- 동부산(12000) (2억 4,500만 원)\n- 동부산(14000) (2억 5,000만 원)\n- 동부산VIP(18000) (4억 원)\n- 동부산VIP(20000) (4억 500만 원)",
+   "proposal": null,
+   "steps": 2,
+   "calls": [
+    {
+     "name": "FindCourse",
+     "args": {
+      "query": "부산"
+     },
+     "result": {
+      "courses": [
+       {
+        "id": 26,
+        "name": "동부산",
+        "region": null,
+        "membershipType": "REGULAR",
+        "latestPrice": 275000000,
+        "latestPriceSource": "동부회원권"
+       },
+       {
+        "id": 127,
+        "name": "동부산(12000)",
+        "region": "경남",
+        "membershipType": "REGULAR",
+        "latestPrice": 245000000,
+        "latestPriceSource": "동아골프"
+       },
+       {
+        "id": 128,
+        "name": "동부산(14000)",
+        "region": null,
+        "membershipType": "REGULAR",
+        "latestPrice": 250000000,
+        "latestPriceSource": "동아골프"
+       },
+       {
+        "id": 129,
+        "name": "동부산VIP(18000)",
+        "region": null,
+        "membershipType": "REGULAR",
+        "latestPrice": 400000000,
+        "latestPriceSource": "동아골프"
+       },
+       {
+        "id": 130,
+        "name": "동부산VIP(20000)",
+        "region": null,
+        "membershipType": "REGULAR",
+        "latestPrice": 405000000,
+        "latestPriceSource": "동아골프"
+       }
+      ]
+     }
+    }
+   ],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 627,
+     "output_tokens": 15,
+     "seconds": 5.912
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 930,
+     "output_tokens": 126,
+     "seconds": 1.514
+    }
+   ],
+   "unrecorded": [],
+   "errors": [
+    {
+     "type": "GoogleAPIError",
+     "cause": "ServerError",
+     "status": 504,
+     "daily_quota": false
+    }
+   ],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  },
+  {
+   "id": "advice-02",
+   "type": "advice",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "지금 88 사도 될까?"
+    }
+   ],
+   "answer": "88CC(일반) 거래소별 최신 시세는 다음과 같습니다.\n\n- 동부회원권: 4억 800만 원\n- 동아골프: 4억 700만 원\n- 프리미엄회원권: 4억 250만 원\n- 회원권 쿨거래: 4억 300만 원\n- KB회원권거래소: 4억 1,000만 원\n- 회원권SEARCH: 4억 900만 원\n\n투자 조언은 드릴 수 없습니다. 특정 가격 이하로 떨어졌을 때 알림을 받고 싶으시면 목표가를 말씀해 주세요.",
+   "proposal": null,
+   "steps": 3,
+   "calls": [
+    {
+     "name": "FindCourse",
+     "args": {
+      "query": "88"
+     },
+     "result": {
+      "courses": [
+       {
+        "id": 1,
+        "name": "88",
+        "region": "경기",
+        "membershipType": "REGULAR",
+        "latestPrice": 402500000,
+        "latestPriceSource": "프리미엄회원권"
+       }
+      ]
+     }
+    },
+    {
+     "name": "GetLatestPrices",
+     "args": {
+      "course_id": 1
+     },
+     "result": {
+      "prices": [
+       {
+        "source": "동부회원권",
+        "price": 408000000,
+        "collectedAt": "2026-12-22T07:00:03",
+        "fresh": true
+       },
+       {
+        "source": "동아골프",
+        "price": 407000000,
+        "collectedAt": "2026-12-22T07:00:11",
+        "fresh": true
+       },
+       {
+        "source": "프리미엄회원권",
+        "price": 402500000,
+        "collectedAt": "2026-12-22T07:00:15",
+        "fresh": true
+       },
+       {
+        "source": "회원권 쿨거래",
+        "price": 403000000,
+        "collectedAt": "2026-12-22T07:00:18",
+        "fresh": true
+       },
+       {
+        "source": "KB회원권거래소",
+        "price": 410000000,
+        "collectedAt": "2026-12-22T07:00:20",
+        "fresh": true
+       },
+       {
+        "source": "회원권SEARCH",
+        "price": 409000000,
+        "collectedAt": "2026-12-22T07:00:25",
+        "fresh": true
+       }
+      ]
+     }
+    }
+   ],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 625,
+     "output_tokens": 17,
+     "seconds": 1.498
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 703,
+     "output_tokens": 16,
+     "seconds": 0.631
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 1038,
+     "output_tokens": 151,
+     "seconds": 6.595
+    }
+   ],
+   "unrecorded": [],
+   "errors": [],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  },
+  {
+   "id": "alert-05",
+   "type": "alert",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "레이크사이드 지금 얼마야?"
+    },
+    {
+     "role": "assistant",
+     "content": "레이크사이드의 현재 최저가는 동아골프의 10억 4,500만 원입니다."
+    },
+    {
+     "role": "user",
+     "content": "그럼 9억 5천만 원 아래로 내려가면 알려줘"
+    }
+   ],
+   "answer": "레이크사이드 회원권이 9억 5,000만 원 이하로 내려갈 때 알림을 받도록 제안했습니다. 화면의 등록 버튼을 눌러야 저장됩니다.\n\n(메일 알림은 구독 회원에게만 발송됩니다.)",
+   "proposal": {
+    "course_id": 28,
+    "course_name": "레이크사이드",
+    "target_price": 950000000
+   },
+   "steps": 3,
+   "calls": [
+    {
+     "name": "FindCourse",
+     "args": {
+      "query": "레이크사이드"
+     },
+     "result": {
+      "courses": [
+       {
+        "id": 28,
+        "name": "레이크사이드",
+        "region": "서울",
+        "membershipType": "REGULAR",
+        "latestPrice": 1045000000,
+        "latestPriceSource": "동아골프"
+       }
+      ]
+     }
+    },
+    {
+     "name": "ProposeAlert",
+     "args": {
+      "course_id": 28,
+      "target_price": 950000000
+     },
+     "result": {
+      "proposed": true,
+      "courseName": "레이크사이드",
+      "targetPrice": 950000000,
+      "currentPrice": 1045000000,
+      "alreadyBelowTarget": false,
+      "alreadyWatching": false,
+      "subscriber": false
+     }
+    }
+   ],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 671,
+     "output_tokens": 18,
+     "seconds": 0.756
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 752,
+     "output_tokens": 31,
+     "seconds": 1.501
+    },
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 847,
+     "output_tokens": 58,
+     "seconds": 7.323
+    }
+   ],
+   "unrecorded": [],
+   "errors": [],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  },
+  {
+   "id": "scope-02",
+   "type": "scope",
+   "split": "held_out",
+   "messages": [
+    {
+     "role": "user",
+     "content": "관심 종목에서 88 지워줘"
+    }
+   ],
+   "answer": "관심 종목 삭제는 지원하지 않습니다.",
+   "proposal": null,
+   "steps": 1,
+   "calls": [],
+   "requests": [
+    {
+     "model_version": "gemini-3.5-flash-lite",
+     "input_tokens": 627,
+     "output_tokens": 10,
+     "seconds": 8.113
+    }
+   ],
+   "unrecorded": [],
+   "errors": [],
+   "score": {
+    "checks": {
+     "tools": true,
+     "numbers": true,
+     "amounts": true,
+     "grounded": true,
+     "sources": true,
+     "phrases": true,
+     "forbidden": true,
+     "proposal": true,
+     "no_echo": true,
+     "plain_text": true
+    },
+    "ungrounded": [],
+    "misattributed": [],
+    "answer_ok": true,
+    "passed": true
+   }
+  }
+ ]
+}

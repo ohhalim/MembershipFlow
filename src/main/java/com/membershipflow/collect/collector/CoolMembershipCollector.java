@@ -1,6 +1,7 @@
 package com.membershipflow.collect.collector;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.membershipflow.course.entity.CourseType;
 import com.membershipflow.course.entity.MembershipType;
@@ -56,10 +57,12 @@ public class CoolMembershipCollector implements PriceCollector {
 
         List<CollectedPrice> result = new ArrayList<>();
         for (PriceItem item : response.items()) {
-            if (item.name() == null || item.name().isBlank() || item.price() <= 0) continue;
+            if (item.name() == null || item.name().isBlank()) continue;
 
             try {
-                long price = Math.multiplyExact(item.price(), 10_000L);
+                long priceInTenThousands = parsePrice(item.price());
+                if (priceInTenThousands <= 0) continue;
+                long price = Math.multiplyExact(priceInTenThousands, 10_000L);
                 MembershipType membershipType =
                         CourseNameNormalizer.extractEmbeddedType(item.name());
                 result.add(new CollectedPrice(
@@ -68,6 +71,9 @@ public class CoolMembershipCollector implements PriceCollector {
             } catch (ArithmeticException e) {
                 log.warn("[{}] 가격 범위 초과 - 종목: {}, 값: {}",
                         SOURCE_NAME, item.name(), item.price());
+            } catch (CollectException e) {
+                log.warn("[{}] 가격 파싱 실패 - 종목: {}, 값: {}",
+                        SOURCE_NAME, item.name(), item.price());
             }
         }
 
@@ -75,9 +81,19 @@ public class CoolMembershipCollector implements PriceCollector {
         return result;
     }
 
+    private long parsePrice(JsonNode price) {
+        if (price == null || price.isNull() || price.isTextual() && price.asText().isBlank()) return 0;
+        if (price.canConvertToLong()) return price.asLong();
+        try {
+            return Long.parseLong(price.asText().trim());
+        } catch (NumberFormatException e) {
+            throw new CollectException("가격 파싱 실패: " + price, e);
+        }
+    }
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     record PriceResponse(String asOf, List<PriceItem> items) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record PriceItem(String name, long price) {}
+    record PriceItem(String name, JsonNode price) {}
 }

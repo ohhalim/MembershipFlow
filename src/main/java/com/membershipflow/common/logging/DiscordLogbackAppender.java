@@ -1,12 +1,15 @@
 package com.membershipflow.common.logging;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.IThrowableProxy;
+import ch.qos.logback.classic.spi.StackTraceElementProxy;
 import ch.qos.logback.core.AppenderBase;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -22,18 +25,27 @@ import java.util.concurrent.Executors;
  * {@code <springProperty>}로 Spring 설정(discord.webhook.error-url)에서 값을 받아
  * setter로 주입받는다. URL이 비어있으면(로컬/CI) 완전히 no-op이다.
  *
- * <p>같은 로거+메시지 조합은 5분 내 재전송하지 않아 장애 폭주 시 채널 스팸을 막는다.
+ * <p>로거, 메시지, 예외 발생 위치가 모두 같으면 마지막 전송 후 5분 동안 재전송하지 않아 장애 폭주 시 채널 스팸을 막는다.
  */
 public class DiscordLogbackAppender extends AppenderBase<ILoggingEvent> {
 
     private static final Duration DEDUP_WINDOW = Duration.ofMinutes(5);
     private static final int MAX_CONTENT_LENGTH = 1800;
 
+    private final Clock clock;
     private String webhookUrl;
 
     private HttpClient httpClient;
     private ExecutorService executor;
     private final Map<String, Instant> lastSentAt = new ConcurrentHashMap<>();
+
+    public DiscordLogbackAppender() {
+        this(Clock.systemUTC());
+    }
+
+    DiscordLogbackAppender(Clock clock) {
+        this.clock = clock;
+    }
 
     /** logback-spring.xml의 <webhookUrl> 파라미터로 주입된다. */
     public void setWebhookUrl(String webhookUrl) {
@@ -80,10 +92,23 @@ public class DiscordLogbackAppender extends AppenderBase<ILoggingEvent> {
     }
 
     private boolean isDuplicateWithinWindow(ILoggingEvent event) {
-        String key = event.getLoggerName() + "|" + event.getFormattedMessage();
-        Instant now = Instant.now();
-        Instant previous = lastSentAt.put(key, now);
-        return previous != null && Duration.between(previous, now).compareTo(DEDUP_WINDOW) < 0;
+        String key = event.getLoggerName() + "|" + event.getFormattedMessage()
+                + "|" + throwableKey(event.getThrowableProxy());
+        Instant now = clock.instant();
+        Instant sentAt = lastSentAt.compute(key, (k, previous) ->
+                previous != null && Duration.between(previous, now).compareTo(DEDUP_WINDOW) < 0
+                        ? previous : now);
+        return sentAt != now;
+    }
+
+    private String throwableKey(IThrowableProxy throwable) {
+        if (throwable == null) {
+            return "";
+        }
+        StackTraceElementProxy[] frames = throwable.getStackTraceElementProxyArray();
+        String location = frames == null || frames.length == 0
+                ? "" : frames[0].getStackTraceElement().toString();
+        return throwable.getClassName() + "@" + location;
     }
 
     private String buildPayload(ILoggingEvent event) {

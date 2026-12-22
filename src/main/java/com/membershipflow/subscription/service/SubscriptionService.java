@@ -69,6 +69,9 @@ public class SubscriptionService {
         // 이미 활성 구독이면 신규 등록 불가
         subscriptionRepository.findByMemberId(memberId).ifPresent(sub -> {
             if (sub.isActive()) throw new BusinessException(ErrorCode.SUBSCRIPTION_ALREADY_EXISTS);
+            if (sub.isUnsettledPaddleSubscription()) {
+                throw new BusinessException(ErrorCode.SUBSCRIPTION_CANCEL_REQUIRED);
+            }
         });
 
         List<BillingAttempt> attempts = billingAttemptRepository
@@ -147,7 +150,8 @@ public class SubscriptionService {
         if (paymentContext.chargeIdempotencyKey() == null) {
             TossPaymentsClient.PaymentResponse recovered =
                     tossPaymentsClient.findPaymentByOrderId(paymentContext.orderId())
-                            .filter(response -> isExpectedCompletedPayment(response, paymentContext))
+                            .filter(response -> isExpectedCompletedPayment(
+                                    response, paymentContext.orderId(), paymentContext.amount()))
                             .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_IN_PROGRESS));
             return initialPaymentStateService.complete(customerKey, recovered);
         }
@@ -164,11 +168,13 @@ public class SubscriptionService {
                     paymentContext.chargeIdempotencyKey());
         } catch (BusinessException chargeFailure) {
             paymentResponse = tossPaymentsClient.findPaymentByOrderId(paymentContext.orderId())
-                    .filter(response -> isExpectedCompletedPayment(response, paymentContext))
+                    .filter(response -> isExpectedCompletedPayment(
+                            response, paymentContext.orderId(), paymentContext.amount()))
                     .orElseThrow(() -> chargeFailure);
         }
 
-        if (!isExpectedCompletedPayment(paymentResponse, paymentContext)) {
+        if (!isExpectedCompletedPayment(
+                paymentResponse, paymentContext.orderId(), paymentContext.amount())) {
             throw new BusinessException(ErrorCode.PAYMENT_FAILED_ERROR);
         }
 
@@ -190,6 +196,12 @@ public class SubscriptionService {
         if (context.paymentProvider() == PaymentProvider.PADDLE) {
             if (context.externalSubscriptionId() == null) {
                 throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
+            }
+            if (context.immediate()) {
+                PaddlePaymentsClient.CancellationResult canceled = paddlePaymentsClient
+                        .cancelSubscriptionImmediately(context.externalSubscriptionId());
+                return cancellationStateService.completePaddleImmediately(
+                        memberId, context.externalSubscriptionId(), canceled.effectiveAt());
             }
             PaddlePaymentsClient.CancellationResult result =
                     paddlePaymentsClient.cancelSubscription(context.externalSubscriptionId());
@@ -264,10 +276,14 @@ public class SubscriptionService {
             recordSuccessfulBilling(sub, orderId, resp, now);
 
         } catch (BusinessException e) {
+            Optional<TossPaymentsClient.PaymentResponse> found =
+                    tossPaymentsClient.findPaymentByOrderId(orderId);
+            if (found.filter(resp -> "IN_PROGRESS".equals(resp.status())).isPresent()) {
+                throw new BusinessException(ErrorCode.PAYMENT_STATUS_CHECK_FAILED);
+            }
             Optional<TossPaymentsClient.PaymentResponse> approved =
-                    tossPaymentsClient.findPaymentByOrderId(orderId)
-                            .filter(resp -> resp.paymentKey() != null
-                                    && resp.totalAmount() == sub.getPlan().getPrice());
+                    found.filter(resp -> isExpectedCompletedPayment(
+                            resp, orderId, sub.getPlan().getPrice()));
             if (approved.isPresent()) {
                 recordSuccessfulBilling(sub, orderId, approved.get(), now);
                 log.info("정기결제 승인 결과 복구: subscriptionId={}, orderId={}",
@@ -337,12 +353,11 @@ public class SubscriptionService {
     }
 
     private boolean isExpectedCompletedPayment(
-            TossPaymentsClient.PaymentResponse paymentResponse,
-            InitialPaymentStateService.InitialPaymentContext context) {
+            TossPaymentsClient.PaymentResponse paymentResponse, String orderId, int amount) {
         return paymentResponse != null
                 && paymentResponse.paymentKey() != null
-                && context.orderId().equals(paymentResponse.orderId())
-                && context.amount() == paymentResponse.totalAmount()
+                && orderId.equals(paymentResponse.orderId())
+                && amount == paymentResponse.totalAmount()
                 && "DONE".equals(paymentResponse.status())
                 && "BILLING".equals(paymentResponse.type());
     }

@@ -2,13 +2,17 @@ package com.membershipflow.collect.collector;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * 주소 문자열에서 시/도 축약 지역명을 추출한다 (#141).
  * "경기도 용인시 ..." → "경기", "충청북도 청주시 ..." → "충북"
- * 매칭되는 시/도가 없으면 null.
+ * 매칭되는 시/도가 없거나 소재지가 아니라 거리 안내 문장이면 null.
  */
 public final class RegionExtractor {
+
+    private static final Pattern LOCATION = Pattern.compile(
+            "^\\S+(?<!에서)\\s+(?:[가-힣]+[시군구읍면](?:에|의)?,?(?:\\s|$)|[가-힣]+에\\s+위치)");
 
     private RegionExtractor() {}
 
@@ -43,6 +47,7 @@ public final class RegionExtractor {
     public static String extract(String address) {
         if (address == null || address.isBlank()) return null;
         String trimmed = address.trim();
+        if (!LOCATION.matcher(trimmed).find()) return null;
         for (Map.Entry<String, String> e : PREFIX_TO_REGION.entrySet()) {
             if (trimmed.startsWith(e.getKey())) {
                 return e.getValue();

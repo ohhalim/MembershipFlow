@@ -74,6 +74,11 @@ app:
     mail:
       enabled: ${ALERT_MAIL_ENABLED:false}
       from: ${MAIL_FROM:}
+      poll-interval: ${ALERT_MAIL_POLL_INTERVAL:30s}
+      batch-size: ${ALERT_MAIL_BATCH_SIZE:10}
+      retry-delays: 1m,5m,30m,2h,6h
+      lease: 5m
+      max-age: 24h
 
 # 토스페이먼츠
 toss:

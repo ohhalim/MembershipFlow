@@ -12,6 +12,7 @@ import com.membershipflow.watchlist.dto.WatchlistAddRequest;
 import com.membershipflow.watchlist.dto.WatchlistResponse;
 import com.membershipflow.watchlist.dto.WatchlistUpdateRequest;
 import com.membershipflow.watchlist.entity.Watchlist;
+import com.membershipflow.watchlist.repository.AlertLogRepository;
 import com.membershipflow.watchlist.repository.WatchlistRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -29,6 +30,7 @@ public class WatchlistService {
     private static final int FREE_TIER_LIMIT = 5;
 
     private final WatchlistRepository       watchlistRepository;
+    private final AlertLogRepository        alertLogRepository;
     private final MemberRepository          memberRepository;
     private final MembershipCourseRepository courseRepository;
     private final PriceHistoryRepository    priceHistoryRepository;
@@ -36,6 +38,8 @@ public class WatchlistService {
 
     @Transactional
     public WatchlistResponse add(Long memberId, WatchlistAddRequest req) {
+        Member member = memberRepository.findByIdForUpdate(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REQUEST));
         if (watchlistRepository.existsByMemberIdAndCourseId(memberId, req.courseId())) {
             throw new BusinessException(ErrorCode.WATCHLIST_ALREADY_EXISTS);
         }
@@ -45,8 +49,6 @@ public class WatchlistService {
             throw new BusinessException(ErrorCode.WATCHLIST_LIMIT_EXCEEDED);
         }
 
-        Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REQUEST));
         MembershipCourse course = courseRepository.findById(req.courseId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.COURSE_NOT_FOUND));
 
@@ -91,6 +93,7 @@ public class WatchlistService {
     @Transactional
     public void delete(Long watchlistId, Long memberId) {
         Watchlist watchlist = getOwnedWatchlist(watchlistId, memberId);
+        alertLogRepository.deleteByWatchlistId(watchlist.getId());
         watchlistRepository.delete(watchlist);
     }
 

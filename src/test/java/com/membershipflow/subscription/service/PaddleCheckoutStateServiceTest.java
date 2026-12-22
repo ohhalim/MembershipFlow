@@ -13,12 +13,15 @@ import static org.mockito.Mockito.when;
 import com.membershipflow.attendance.entity.Coupon;
 import com.membershipflow.attendance.repository.CouponRepository;
 import com.membershipflow.common.exception.BusinessException;
+import com.membershipflow.common.exception.ErrorCode;
 import com.membershipflow.member.entity.Member;
 import com.membershipflow.member.repository.MemberRepository;
 import com.membershipflow.subscription.entity.PaddleCheckoutAttempt;
 import com.membershipflow.subscription.entity.PaddleCheckoutAttemptStatus;
 import com.membershipflow.subscription.entity.BillingCycle;
+import com.membershipflow.subscription.entity.Subscription;
 import com.membershipflow.subscription.entity.SubscriptionPlan;
+import com.membershipflow.subscription.entity.SubscriptionStatus;
 import com.membershipflow.subscription.repository.PaddleCheckoutAttemptRepository;
 import com.membershipflow.subscription.repository.SubscriptionPlanRepository;
 import com.membershipflow.subscription.repository.SubscriptionRepository;
@@ -27,9 +30,12 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class PaddleCheckoutStateServiceTest {
@@ -184,5 +190,43 @@ class PaddleCheckoutStateServiceTest {
 
         assertThatThrownBy(() -> stateService.create(10L, 20L))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SubscriptionStatus.class, names = {"PAYMENT_FAILED", "SUSPENDED"})
+    void create_refusesNewCheckoutWhilePaddleSubscriptionIsUnpaid(SubscriptionStatus status) {
+        Member member = mock(Member.class);
+        SubscriptionPlan plan = mock(SubscriptionPlan.class);
+        Subscription subscription = Subscription.paddle(
+                member, plan, "ctm_test", "sub_test",
+                LocalDateTime.now().minusMonths(1), LocalDateTime.now().minusHours(1));
+        ReflectionTestUtils.setField(subscription, "status", status);
+        when(memberRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(member));
+        when(planRepository.findByIdAndActiveTrue(20L)).thenReturn(Optional.of(plan));
+        when(subscriptionRepository.findByMemberId(10L)).thenReturn(Optional.of(subscription));
+
+        assertThatThrownBy(() -> stateService.create(10L, 20L))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getErrorCode())
+                                .isEqualTo(ErrorCode.SUBSCRIPTION_CANCEL_REQUIRED));
+
+        verify(attemptRepository, never()).save(any(PaddleCheckoutAttempt.class));
+    }
+
+    @Test
+    void create_allowsNewCheckoutAfterPaddleSubscriptionEnded() {
+        Member member = mock(Member.class);
+        SubscriptionPlan plan = mock(SubscriptionPlan.class);
+        when(plan.getBillingCycle()).thenReturn(BillingCycle.MONTHLY);
+        stubNewAttempt(member, plan);
+        LocalDateTime endedAt = LocalDateTime.now().minusMinutes(1);
+        Subscription subscription = Subscription.paddle(
+                member, plan, "ctm_test", "sub_test", endedAt.minusMonths(1), endedAt);
+        subscription.syncPaddleCanceled(endedAt, endedAt);
+        when(subscriptionRepository.findByMemberId(10L)).thenReturn(Optional.of(subscription));
+
+        stateService.create(10L, 20L);
+
+        verify(attemptRepository).save(any(PaddleCheckoutAttempt.class));
     }
 }
