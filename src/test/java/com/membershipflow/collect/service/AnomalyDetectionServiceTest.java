@@ -86,7 +86,8 @@ class AnomalyDetectionServiceTest {
         CollectRun previousRun = completedRun(100);
         CollectRun currentRun  = completedRun(30);
 
-        given(collectRunRepository.findTopBySourceAndIdLessThanOrderByIdDesc(eq(source), any()))
+        given(collectRunRepository.findTopBySourceAndIdLessThanAndSuccessCountGreaterThanOrderByIdDesc(
+                eq(source), any(), eq(0)))
                 .willReturn(Optional.of(previousRun));
         given(memberRepository.findAllByRole(MemberRole.ADMIN)).willReturn(List.of(admin));
 
@@ -109,7 +110,8 @@ class AnomalyDetectionServiceTest {
         CollectRun previousRun = completedRun(100);
         CollectRun currentRun  = completedRun(100);
 
-        given(collectRunRepository.findTopBySourceAndIdLessThanOrderByIdDesc(eq(source), any()))
+        given(collectRunRepository.findTopBySourceAndIdLessThanAndSuccessCountGreaterThanOrderByIdDesc(
+                eq(source), any(), eq(0)))
                 .willReturn(Optional.of(previousRun));
 
         // when
@@ -127,7 +129,8 @@ class AnomalyDetectionServiceTest {
         CollectRun previousRun = completedRun(100);
         CollectRun currentRun  = completedRun(50);
 
-        given(collectRunRepository.findTopBySourceAndIdLessThanOrderByIdDesc(eq(source), any()))
+        given(collectRunRepository.findTopBySourceAndIdLessThanAndSuccessCountGreaterThanOrderByIdDesc(
+                eq(source), any(), eq(0)))
                 .willReturn(Optional.of(previousRun));
 
         // when
@@ -138,11 +141,12 @@ class AnomalyDetectionServiceTest {
     }
 
     @Test
-    @DisplayName("직전 run이 없으면(최초 수집) 비교 없이 조용히 넘어간다")
+    @DisplayName("저장에 성공한 이전 run이 없으면(최초 수집) 비교 없이 조용히 넘어간다")
     void checkCollectDrop_noPreviousRun_doesNothing() {
         // given
         CollectRun currentRun = completedRun(30);
-        given(collectRunRepository.findTopBySourceAndIdLessThanOrderByIdDesc(eq(source), any()))
+        given(collectRunRepository.findTopBySourceAndIdLessThanAndSuccessCountGreaterThanOrderByIdDesc(
+                eq(source), any(), eq(0)))
                 .willReturn(Optional.empty());
 
         // when
@@ -265,7 +269,8 @@ class AnomalyDetectionServiceTest {
         CollectRun previousRun = completedRun(100);
         CollectRun currentRun  = completedRun(10);
 
-        given(collectRunRepository.findTopBySourceAndIdLessThanOrderByIdDesc(eq(source), any()))
+        given(collectRunRepository.findTopBySourceAndIdLessThanAndSuccessCountGreaterThanOrderByIdDesc(
+                eq(source), any(), eq(0)))
                 .willReturn(Optional.of(previousRun));
         given(memberRepository.findAllByRole(MemberRole.ADMIN)).willReturn(List.of());
 
@@ -282,7 +287,8 @@ class AnomalyDetectionServiceTest {
         CollectRun previousRun = completedRun(100);
         CollectRun currentRun  = completedRun(10);
 
-        given(collectRunRepository.findTopBySourceAndIdLessThanOrderByIdDesc(eq(source), any()))
+        given(collectRunRepository.findTopBySourceAndIdLessThanAndSuccessCountGreaterThanOrderByIdDesc(
+                eq(source), any(), eq(0)))
                 .willReturn(Optional.of(previousRun));
         given(memberRepository.findAllByRole(MemberRole.ADMIN)).willReturn(List.of(admin));
         doThrow(new RuntimeException("웹소켓 세션 없음"))

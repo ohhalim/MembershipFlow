@@ -1,15 +1,19 @@
 package com.membershipflow.collect.collector;
 
+import com.membershipflow.collect.service.CollectRetryPolicy;
 import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -97,6 +101,46 @@ class DongaHttpClientTest {
                 .hasMessageContaining("handshake failure");
     }
 
+    @ParameterizedTest(name = "curl 종료 코드 {0}")
+    @CsvSource({
+            "6,  Could not resolve host: www.dongagolf.co.kr, java.net.UnknownHostException",
+            "7,  Failed to connect to www.dongagolf.co.kr port 443, java.net.ConnectException",
+            "28, Operation timed out after 20001 milliseconds, java.net.SocketTimeoutException",
+    })
+    @DisplayName("DNS 조회, 연결, 시간 초과로 curl이 실패하면 재시도 대상 네트워크 오류로 던진다")
+    void get_curlNetworkFailure_isRetryable(int exitCode, String error, Class<? extends IOException> expected)
+            throws IOException {
+        DongaHttpClient client = clientRunning("""
+                echo 'curl: (%d) %s' >&2
+                echo 'MF_HTTP_STATUS=000' >&2
+                exit %d""".formatted(exitCode, error, exitCode));
+
+        assertThatThrownBy(() -> client.getDocument(URL))
+                .isInstanceOf(expected)
+                .hasMessageContaining("exit=" + exitCode)
+                .hasMessageContaining(error)
+                .satisfies(e -> assertThat(networkCause(e)).isPresent());
+    }
+
+    @Test
+    @DisplayName("TLS 협상 실패와 HTTP 오류 상태는 재시도 대상 네트워크 오류로 보지 않는다")
+    void get_nonNetworkFailure_isNotRetryable() throws IOException {
+        DongaHttpClient tlsFailure = clientRunning("""
+                echo 'curl: (35) TLS connect error' >&2
+                echo 'MF_HTTP_STATUS=000' >&2
+                exit 35""");
+
+        assertThatThrownBy(() -> tlsFailure.getDocument(URL))
+                .satisfies(e -> assertThat(networkCause(e)).isEmpty());
+
+        DongaHttpClient httpError = clientRunning("""
+                echo 'MF_HTTP_STATUS=500' >&2
+                exit 0""");
+
+        assertThatThrownBy(() -> httpError.getDocument(URL))
+                .satisfies(e -> assertThat(networkCause(e)).isEmpty());
+    }
+
     @Test
     @DisplayName("HTTP 오류 상태면 본문이 있어도 실패로 처리한다")
     void get_httpErrorStatus_throws() throws IOException {
@@ -122,7 +166,8 @@ class DongaHttpClientTest {
         // when & then
         assertThatThrownBy(() -> client.getText(URL))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("시간 초과");
+                .hasMessageContaining("시간 초과")
+                .satisfies(e -> assertThat(networkCause(e)).isPresent());
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
     }
 
@@ -148,5 +193,9 @@ class DongaHttpClientTest {
         assertThat(command).containsSequence("--proto", "=https");
         assertThat(command).containsSequence("--proto-redir", "=https");
         assertThat(command).contains("--max-time");
+    }
+
+    private static Optional<Throwable> networkCause(Throwable failure) {
+        return CollectRetryPolicy.networkCause(new CollectException("동아골프 HTML 요청 실패", failure));
     }
 }

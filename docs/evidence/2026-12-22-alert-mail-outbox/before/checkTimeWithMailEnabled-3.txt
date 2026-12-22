@@ -1,0 +1,7 @@
+알림 10000건, 가짜 SMTP 메일당 지연 2ms
+0회차(예열, 집계 제외) checkAndNotify ms=13347 alert_log=10000 {Com_commit=1, Com_insert=10000, Com_select=6, Com_update=0}
+1회차 checkAndNotify ms=10636 alert_log=10000 {Com_commit=1, Com_insert=10000, Com_select=6, Com_update=0}
+2회차 checkAndNotify ms=22228 alert_log=10000 {Com_commit=1, Com_insert=10000, Com_select=6, Com_update=0}
+3회차 checkAndNotify ms=17835 alert_log=10000 {Com_commit=1, Com_insert=10000, Com_select=6, Com_update=0}
+4회차 checkAndNotify ms=16819 alert_log=10000 {Com_commit=1, Com_insert=10000, Com_select=6, Com_update=0}
+5회차 checkAndNotify ms=8887 alert_log=10000 {Com_commit=1, Com_insert=10000, Com_select=6, Com_update=0}

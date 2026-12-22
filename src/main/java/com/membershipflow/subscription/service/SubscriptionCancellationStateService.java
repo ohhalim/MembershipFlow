@@ -22,11 +22,12 @@ public class SubscriptionCancellationStateService {
     @Transactional(readOnly = true)
     public CancellationContext prepare(Long memberId) {
         Subscription subscription = subscriptionRepository.findByMemberId(memberId)
-                .filter(Subscription::isActive)
+                .filter(found -> found.isActive() || found.isUnsettledPaddleSubscription())
                 .orElseThrow(() -> new BusinessException(ErrorCode.SUBSCRIPTION_NOT_FOUND));
         return new CancellationContext(
                 subscription.getPaymentProvider(),
-                subscription.getExternalSubscriptionId());
+                subscription.getExternalSubscriptionId(),
+                subscription.isUnsettledPaddleSubscription());
     }
 
     @Transactional
@@ -47,6 +48,18 @@ public class SubscriptionCancellationStateService {
         return CancelResponse.from(subscription);
     }
 
+    @Transactional
+    public CancelResponse completePaddleImmediately(Long memberId, String externalSubscriptionId,
+                                                    LocalDateTime canceledAt) {
+        Subscription subscription = subscriptionRepository.findByMemberIdForUpdate(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SUBSCRIPTION_NOT_FOUND));
+        if (!externalSubscriptionId.equals(subscription.getExternalSubscriptionId())) {
+            throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
+        }
+        subscription.syncPaddleCanceled(canceledAt, LocalDateTime.now(SERVICE_ZONE));
+        return CancelResponse.from(subscription);
+    }
+
     private Subscription findForUpdate(Long memberId) {
         return subscriptionRepository.findByMemberIdForUpdate(memberId)
                 .filter(Subscription::isActive)
@@ -55,6 +68,7 @@ public class SubscriptionCancellationStateService {
 
     public record CancellationContext(
             PaymentProvider paymentProvider,
-            String externalSubscriptionId
+            String externalSubscriptionId,
+            boolean immediate
     ) {}
 }

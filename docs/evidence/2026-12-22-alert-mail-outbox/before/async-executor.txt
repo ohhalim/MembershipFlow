@@ -1,0 +1,58 @@
+커밋 a1b1150, 임시 테스트에서 @Async 메서드를 40번 호출한 스레드와 예약 작업 스레드 (2026-12-22 19:20)
+
+async 0 Thread[#361,SimpleAsyncTaskExecutor-1,5,main]
+async 1 Thread[#362,SimpleAsyncTaskExecutor-2,5,main]
+async 2 Thread[#363,SimpleAsyncTaskExecutor-3,5,main]
+async 3 Thread[#364,SimpleAsyncTaskExecutor-4,5,main]
+async 4 Thread[#365,SimpleAsyncTaskExecutor-5,5,main]
+async 5 Thread[#366,SimpleAsyncTaskExecutor-6,5,main]
+async 6 Thread[#367,SimpleAsyncTaskExecutor-7,5,main]
+async 7 Thread[#368,SimpleAsyncTaskExecutor-8,5,main]
+async 8 Thread[#369,SimpleAsyncTaskExecutor-9,5,main]
+async 9 Thread[#370,SimpleAsyncTaskExecutor-10,5,main]
+async 10 Thread[#371,SimpleAsyncTaskExecutor-11,5,main]
+async 11 Thread[#372,SimpleAsyncTaskExecutor-12,5,main]
+async 12 Thread[#373,SimpleAsyncTaskExecutor-13,5,main]
+async 13 Thread[#374,SimpleAsyncTaskExecutor-14,5,main]
+async 14 Thread[#375,SimpleAsyncTaskExecutor-15,5,main]
+async 15 Thread[#376,SimpleAsyncTaskExecutor-16,5,main]
+async 16 Thread[#377,SimpleAsyncTaskExecutor-17,5,main]
+async 17 Thread[#378,SimpleAsyncTaskExecutor-18,5,main]
+async 18 Thread[#379,SimpleAsyncTaskExecutor-19,5,main]
+async 19 Thread[#380,SimpleAsyncTaskExecutor-20,5,main]
+async 20 Thread[#381,SimpleAsyncTaskExecutor-21,5,main]
+async 21 Thread[#382,SimpleAsyncTaskExecutor-22,5,main]
+async 22 Thread[#383,SimpleAsyncTaskExecutor-23,5,main]
+async 23 Thread[#384,SimpleAsyncTaskExecutor-24,5,main]
+async 24 Thread[#385,SimpleAsyncTaskExecutor-25,5,main]
+async 25 Thread[#386,SimpleAsyncTaskExecutor-26,5,main]
+async 26 Thread[#387,SimpleAsyncTaskExecutor-27,5,main]
+async 27 Thread[#388,SimpleAsyncTaskExecutor-28,5,main]
+async 28 Thread[#389,SimpleAsyncTaskExecutor-29,5,main]
+async 29 Thread[#390,SimpleAsyncTaskExecutor-30,5,main]
+async 30 Thread[#391,SimpleAsyncTaskExecutor-31,5,main]
+async 31 Thread[#392,SimpleAsyncTaskExecutor-32,5,main]
+async 32 Thread[#393,SimpleAsyncTaskExecutor-33,5,main]
+async 33 Thread[#394,SimpleAsyncTaskExecutor-34,5,main]
+async 34 Thread[#395,SimpleAsyncTaskExecutor-35,5,main]
+async 35 Thread[#396,SimpleAsyncTaskExecutor-36,5,main]
+async 36 Thread[#397,SimpleAsyncTaskExecutor-37,5,main]
+async 37 Thread[#398,SimpleAsyncTaskExecutor-38,5,main]
+async 38 Thread[#399,SimpleAsyncTaskExecutor-39,5,main]
+async 39 Thread[#400,SimpleAsyncTaskExecutor-40,5,main]
+bean Executor brokerChannelExecutor org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
+bean Executor clientInboundChannelExecutor org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
+bean Executor clientOutboundChannelExecutor org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
+bean Executor messageBrokerTaskScheduler org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
+bean TaskScheduler messageBrokerTaskScheduler org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
+isolation REPEATABLE-READ
+sched1 MessageBroker-1
+sched1 MessageBroker-2
+sched1 MessageBroker-4
+sched1 MessageBroker-7
+sched1 MessageBroker-7
+sched2 MessageBroker-1
+sched2 MessageBroker-2
+sched2 MessageBroker-2
+sched2 MessageBroker-3
+sched2 MessageBroker-3

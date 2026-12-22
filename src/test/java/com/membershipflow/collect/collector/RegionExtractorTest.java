@@ -4,6 +4,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -34,6 +35,35 @@ class RegionExtractorTest {
     })
     void extract_knownPrefixes_returnsShortRegion(String address, String expected) {
         assertThat(RegionExtractor.extract(address)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest(name = "{0} → {1}")
+    @DisplayName("소재지를 말하는 문장이면 지역명을 추출한다")
+    @CsvSource(delimiter = '|', value = {
+            "경기도 성남시 분당에 위치하고 있으며 강남 기준 약 20-30분입니다. | 경기",
+            "경기도 파주에 위치하여 서울과 가깝고                          | 경기",
+            "대전 유성구에 위치하고 있으며                                  | 대전",
+    })
+    void extract_locationSentence_returnsRegion(String address, String expected) {
+        assertThat(RegionExtractor.extract(address)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @DisplayName("다른 도시와의 거리를 안내하는 문장이면 null을 반환한다")
+    @ValueSource(strings = {
+            "서울에서 가까운 경기도 고양시에 위치하고 있으며",
+            "서울 강남기준 약 30킬로미터 정도에 위치하면서",
+            "서울 강남 / 서초 / 송파지역에서는 약 50~60분 이내",
+            "서울 요금소 기준 1시간 이내의 접근성을 가지고 있는",
+            "대구광역시에서 1시간 이내 위치",
+            "대구광역시에서 30분이면 도착할 수 있으며",
+            "서울에서 출발하면 1시간",
+            "대구, 경주, 구미, 안동, 울산 등 어느 지역에서도 편리한 교통",
+            "부산 서부 및 북부 그리고 김해 및 창원 등에서 30분",
+            "경기도 안성에서 30분, 대전에서 40분",
+    })
+    void extract_distanceGuide_returnsNull(String address) {
+        assertThat(RegionExtractor.extract(address)).isNull();
     }
 
     @Test

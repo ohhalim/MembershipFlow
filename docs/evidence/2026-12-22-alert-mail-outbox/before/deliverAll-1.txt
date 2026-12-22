@@ -1,0 +1,10 @@
+알림 10000건, 가짜 SMTP 메일당 지연 2ms
+첫 메일부터 마지막 메일까지 ms 3196
+alert_log 10000
+도착한 회원 8023
+유실 1977
+중복 0
+SMTP 동시 연결 최대 209
+CHECK_DONE ms=9834
+PEAK_THREADS 958
+OutOfMemoryError 로그 줄 0
