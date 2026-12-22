@@ -18,8 +18,8 @@ MAX_INTRO_CHARS = 200
 MAX_DETAIL_CHARS = 100
 MAX_GRADE_CHARS = 30
 MAX_GREEN_FEES = 10
-COURSE_INFO_NOTICE = "등록된 소개 자료 기준이며 현재와 다를 수 있다"
-COURSE_INFO_MISSING = "등록된 요금과 소개 정보가 없다"
+COURSE_INFO_NOTICE = "등록된 소개 자료 기준이며 현재와 다를 수 있습니다"
+COURSE_INFO_MISSING = "등록된 요금과 소개 정보가 없습니다"
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
 MONEY_SENTENCE = re.compile(
     r"시세|현재가|거래가|분양가|\d\s*(?:억|천만|백만|만)\s*원?|\d,\d{3}\s*원"
@@ -140,7 +140,12 @@ class ToolExecutor:
     async def _latest_prices(self, args: dict[str, Any]) -> dict[str, Any]:
         course_id = GetLatestPrices.model_validate(args).course_id
         prices = await self._backend.latest_prices(course_id)
+        fresh = [price for price in prices if price.get("fresh") and price.get("price")]
+        lowest = min(fresh, key=lambda price: int(price["price"]), default=None)
         return {
+            "lowest": {"source": lowest.get("sourceName"), "price": lowest.get("price")}
+            if lowest
+            else None,
             "prices": [
                 {
                     "source": price.get("sourceName"),
@@ -149,7 +154,7 @@ class ToolExecutor:
                     "fresh": price.get("fresh"),
                 }
                 for price in prices
-            ]
+            ],
         }
 
     async def _course_info(self, args: dict[str, Any]) -> dict[str, Any]:
