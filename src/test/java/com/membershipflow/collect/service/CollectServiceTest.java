@@ -16,6 +16,7 @@ import com.membershipflow.collect.repository.CollectRunRepository;
 import com.membershipflow.collect.repository.CourseAliasRepository;
 import com.membershipflow.collect.repository.CourseSourceMappingRepository;
 import com.membershipflow.collect.repository.CrawlSourceRepository;
+import com.membershipflow.common.exception.BusinessException;
 import com.membershipflow.common.monitoring.BatchHeartbeatService;
 import com.membershipflow.course.entity.CourseInfo;
 import com.membershipflow.course.entity.CourseType;
@@ -43,8 +44,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -77,6 +81,7 @@ class CollectServiceTest {
 
     CrawlSource source;
     CollectRun  run;
+    Throwable   secondRunFailure;
 
     @BeforeEach
     void setUp() {
@@ -791,6 +796,45 @@ class CollectServiceTest {
     }
 
     @Test
+    @DisplayName("수집이 진행 중일 때 들어온 수동 수집은 거절하고 알림을 한 번만 보낸다")
+    void collectAll_whileRunning_isRejected() {
+        givenSecondRunDuringFirst(collectService::collectAll);
+
+        collectService.collectAllWithRetry();
+
+        assertThat(secondRunFailure).isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.getErrorCode().getCode()).isEqualTo("COLLECT_IN_PROGRESS"));
+        then(collector).should().collect();
+        then(alertService).should().checkAndNotify();
+    }
+
+    @Test
+    @DisplayName("수집이 진행 중일 때 들어온 정기 수집은 예외 없이 경고를 남기고 건너뛴다")
+    void collectAllWithRetry_whileRunning_isSkippedWithWarning(CapturedOutput output) {
+        givenSecondRunDuringFirst(collectService::collectAllWithRetry);
+
+        collectService.collectAll();
+
+        assertThat(secondRunFailure).isNull();
+        assertThat(output).contains("진행 중인 수집이 있어 정기 수집 건너뜀");
+        then(collector).should().collect();
+        then(alertService).should().checkAndNotify();
+    }
+
+    @Test
+    @DisplayName("수집이 예외로 끝나도 다음 수집을 실행한다")
+    void collectAll_afterFailure_runsAgain() {
+        given(crawlSourceRepository.findAllByActiveTrue())
+                .willThrow(new IllegalStateException("DB 연결 실패"))
+                .willReturn(List.of());
+
+        assertThat(catchThrowable(collectService::collectAll)).hasMessage("DB 연결 실패");
+        collectService.collectAll();
+
+        then(anomalyDetectionService).should().checkPriceOutliers();
+    }
+
+    @Test
     @DisplayName("collectAll() 완료 시 하트비트 게이지가 현재 시각으로 갱신된다 (#188)")
     void collectAll_completes_updatesHeartbeatGauge() {
         // given
@@ -845,6 +889,19 @@ class CollectServiceTest {
                 batchHeartbeatService,
                 policy,
                 eventPublisher);
+    }
+
+    private void givenSecondRunDuringFirst(Runnable secondRun) {
+        given(crawlSourceRepository.findAllByActiveTrue()).willReturn(List.of(source));
+        given(collectorRegistry.find("동부회원권")).willReturn(Optional.of(collector));
+        given(collectRunRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        given(collector.collect())
+                .willAnswer(invocation -> {
+                    secondRunFailure = CompletableFuture.supplyAsync(() -> catchThrowable(secondRun::run))
+                            .get(5, TimeUnit.SECONDS);
+                    return List.of(samplePrice());
+                })
+                .willReturn(List.of(samplePrice()));
     }
 
     private static CollectedPrice samplePrice() {

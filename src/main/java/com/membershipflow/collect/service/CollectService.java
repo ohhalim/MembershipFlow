@@ -9,6 +9,8 @@ import com.membershipflow.collect.collector.PriceCollector;
 import com.membershipflow.collect.entity.CollectRun;
 import com.membershipflow.collect.entity.CrawlSource;
 import com.membershipflow.collect.repository.CrawlSourceRepository;
+import com.membershipflow.common.exception.BusinessException;
+import com.membershipflow.common.exception.ErrorCode;
 import com.membershipflow.common.monitoring.BatchHeartbeatService;
 import com.membershipflow.price.event.PriceDataUpdatedEvent;
 import com.membershipflow.watchlist.service.AlertService;
@@ -20,6 +22,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,6 +45,7 @@ public class CollectService {
     private final BatchHeartbeatService batchHeartbeatService;
     private final CollectRetryPolicy retryPolicy;
     private final ApplicationEventPublisher eventPublisher;
+    private final AtomicBoolean collecting = new AtomicBoolean();
 
     // 배치 하트비트 (#188): collectAll()이 끝까지 실행 완료된 시각(epoch seconds).
     // Grafana에서 이 값이 오래되면(스케줄러가 안 돌았거나 도중에 죽었으면) 알림
@@ -57,11 +61,27 @@ public class CollectService {
     }
 
     public void collectAll() {
-        collectAll(List.of());
+        if (!collectAllExclusively(List.of())) {
+            throw new BusinessException(ErrorCode.COLLECT_IN_PROGRESS);
+        }
     }
 
     public void collectAllWithRetry() {
-        collectAll(retryPolicy.delays());
+        if (!collectAllExclusively(retryPolicy.delays())) {
+            log.warn("진행 중인 수집이 있어 정기 수집 건너뜀");
+        }
+    }
+
+    private boolean collectAllExclusively(List<Duration> retryDelays) {
+        if (!collecting.compareAndSet(false, true)) {
+            return false;
+        }
+        try {
+            collectAll(retryDelays);
+            return true;
+        } finally {
+            collecting.set(false);
+        }
     }
 
     private void collectAll(List<Duration> retryDelays) {

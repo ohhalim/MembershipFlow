@@ -34,6 +34,8 @@ public enum ErrorCode {
     PAYMENT_WEBHOOK_RETRY_REQUIRED(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_WEBHOOK_RETRY_REQUIRED", "결제 상태 동기화를 재시도해야 합니다."),
     PAYMENT_TEMPORARILY_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_TEMPORARILY_UNAVAILABLE", "결제 서비스 연결이 원활하지 않습니다. 잠시 후 다시 시도해 주세요."),
 
+    COLLECT_IN_PROGRESS(HttpStatus.CONFLICT,       "COLLECT_IN_PROGRESS",    "이미 진행 중인 수집이 있습니다."),
+
     INVALID_PRICE_RANGE(HttpStatus.BAD_REQUEST,    "INVALID_PRICE_RANGE",    "유효하지 않은 가격 범위입니다."),
     INVALID_DATE_RANGE(HttpStatus.BAD_REQUEST,      "INVALID_DATE_RANGE",     "유효하지 않은 날짜 범위입니다."),
 
