@@ -4,6 +4,7 @@ import com.membershipflow.common.security.jwt.JwtTokenProvider;
 import com.membershipflow.common.exception.BusinessException;
 import com.membershipflow.common.exception.ErrorCode;
 import com.membershipflow.member.dto.MemberMeResponse;
+import com.membershipflow.member.dto.MemberProfileResponse;
 import com.membershipflow.member.dto.TokenRefreshResponse;
 import com.membershipflow.member.entity.OAuth2UserPrincipal;
 import com.membershipflow.member.repository.MemberRepository;
@@ -44,6 +45,16 @@ public class AuthController {
                 principal.getMemberId(),
                 principal.getEmail(),
                 principal.getDisplayName() == null ? "" : principal.getDisplayName()));
+    }
+
+    @GetMapping("/profile")
+    public MemberProfileResponse profile(@AuthenticationPrincipal OAuth2UserPrincipal principal) {
+        if (principal == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        return memberRepository.findById(principal.getMemberId())
+                .map(MemberProfileResponse::from)
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
     }
 
     @PostMapping("/refresh")

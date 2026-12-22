@@ -8,6 +8,7 @@ import com.membershipflow.common.security.oauth.OAuth2AuthenticationFailureHandl
 import com.membershipflow.common.security.oauth.OAuth2AuthenticationSuccessHandler;
 import com.membershipflow.member.entity.Member;
 import com.membershipflow.member.entity.MemberRole;
+import com.membershipflow.member.entity.OAuth2Provider;
 import com.membershipflow.member.entity.OAuth2UserPrincipal;
 import com.membershipflow.member.entity.RefreshToken;
 import com.membershipflow.member.repository.MemberRepository;
@@ -164,6 +165,47 @@ class AuthControllerTest {
 
         // then
         result.andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("프로필 조회는 저장된 회원 정보와 로그인 방법, 가입일을 반환한다")
+    void profile_authenticated_returnsStoredProfile() throws Exception {
+        OAuth2UserPrincipal p = principal(1L, "old@example.com", "이전 이름");
+        given(memberRepository.findById(1L)).willReturn(Optional.of(Member.builder()
+                .id(1L)
+                .email("test@example.com")
+                .name("홍길동")
+                .provider(OAuth2Provider.GOOGLE)
+                .profileImageUrl("https://example.com/photo.png")
+                .createdAt(LocalDateTime.of(2026, 6, 27, 15, 30))
+                .build()));
+
+        mockMvc.perform(get("/api/v1/auth/profile").with(authentication(
+                        new UsernamePasswordAuthenticationToken(p, null, p.getAuthorities()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name", is("홍길동")))
+                .andExpect(jsonPath("$.email", is("test@example.com")))
+                .andExpect(jsonPath("$.provider", is("GOOGLE")))
+                .andExpect(jsonPath("$.profileImageUrl", is("https://example.com/photo.png")))
+                .andExpect(jsonPath("$.joinedAt", is("2026-06-27T15:30:00")));
+    }
+
+    @Test
+    @DisplayName("저장된 회원이 없으면 프로필 조회는 404를 반환한다")
+    void profile_missingMember_returns404() throws Exception {
+        OAuth2UserPrincipal p = principal(1L, "test@example.com", "홍길동");
+        given(memberRepository.findById(1L)).willReturn(Optional.empty());
+
+        mockMvc.perform(get("/api/v1/auth/profile").with(authentication(
+                        new UsernamePasswordAuthenticationToken(p, null, p.getAuthorities()))))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("미인증 프로필 조회는 401을 반환한다")
+    void profile_unauthenticated_returns401() throws Exception {
+        mockMvc.perform(get("/api/v1/auth/profile").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
