@@ -118,7 +118,7 @@ https://membershipflow.site/login/oauth2/code/google
 
 ```bash
 # EC2 crontab
-0 3 * * 0 docker compose --profile certbot run certbot renew && docker compose restart nginx
+0 3 * * 0 cd /opt/membershipflow && docker compose --profile certbot run --rm certbot renew -q --no-random-sleep-on-renew && docker compose exec -T nginx nginx -s reload
 ```
 
 ## 로컬 개발
