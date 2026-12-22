@@ -7,6 +7,9 @@ import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.util.List;
 
@@ -14,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+@ExtendWith(OutputCaptureExtension.class)
 class DongbuCollectorTest {
 
     private DongbuCollector collector;
@@ -76,6 +80,25 @@ class DongbuCollectorTest {
         // then — '-' 행 제외, 정상 행 1건만
         assertThat(result).hasSize(1);
         assertThat(result.get(0).courseName()).isEqualTo("가야");
+    }
+
+    @Test
+    @DisplayName("금주시세를 읽을 수 없는 행만 경고를 남기고 건너뛴다")
+    void parse_unreadablePrice_skipsOnlyThatRow(CapturedOutput output) {
+        Document doc = Jsoup.parse("""
+                <table class="regtable">
+                  <tbody>
+                    <tr><td>레이크사이드</td><td>일반</td><td>36</td><td>43,500</td><td>43,800</td><td>▲ 300</td></tr>
+                    <tr><td>도고</td><td>일반</td><td>18</td><td>2,100</td><td>문의</td><td>-</td></tr>
+                    <tr><td>가야</td><td>주중</td><td>18</td><td>8,800</td><td>8,900</td><td>-</td></tr>
+                  </tbody>
+                </table>
+                """);
+
+        List<CollectedPrice> result = collector.parse(doc);
+
+        assertThat(result).extracting(CollectedPrice::courseName).containsExactly("레이크사이드", "가야");
+        assertThat(output).contains("[동부회원권] 가격 파싱 실패 - 종목: 도고, 값: 문의");
     }
 
     @Test

@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -127,23 +128,31 @@ public class PaddlePaymentsClient {
     }
 
     public CancellationResult cancelSubscription(String subscriptionId) {
+        return requestCancellation(subscriptionId, "next_billing_period", data -> {
+            JsonNode scheduledChange = data.path("scheduled_change");
+            return "cancel".equals(scheduledChange.path("action").asText(null))
+                    ? scheduledChange.path("effective_at").asText(null) : null;
+        });
+    }
+
+    public CancellationResult cancelSubscriptionImmediately(String subscriptionId) {
+        return requestCancellation(subscriptionId, "immediately", data ->
+                "canceled".equals(data.path("status").asText(null))
+                        ? data.path("canceled_at").asText(null) : null);
+    }
+
+    private CancellationResult requestCancellation(String subscriptionId, String effectiveFrom,
+                                                   Function<JsonNode, String> effectiveAtReader) {
         try {
             JsonNode response = restClient.post()
                     .uri("/subscriptions/{subscriptionId}/cancel", subscriptionId)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("effective_from", "next_billing_period"))
+                    .body(Map.of("effective_from", effectiveFrom))
                     .retrieve()
                     .body(JsonNode.class);
             JsonNode data = response == null ? null : response.path("data");
-            JsonNode scheduledChange = data == null ? null : data.path("scheduled_change");
-            String returnedId = data == null ? null : data.path("id").asText(null);
-            String action = scheduledChange == null ? null
-                    : scheduledChange.path("action").asText(null);
-            String effectiveAt = scheduledChange == null ? null
-                    : scheduledChange.path("effective_at").asText(null);
-            if (!subscriptionId.equals(returnedId)
-                    || !"cancel".equals(action)
-                    || effectiveAt == null) {
+            String effectiveAt = data == null ? null : effectiveAtReader.apply(data);
+            if (effectiveAt == null || !subscriptionId.equals(data.path("id").asText(null))) {
                 throw new BusinessException(ErrorCode.PAYMENT_STATUS_CHECK_FAILED);
             }
             return new CancellationResult(
@@ -158,10 +167,12 @@ public class PaddlePaymentsClient {
                         subscriptionId, e.getStatusCode().value());
                 throw new BusinessException(ErrorCode.PAYMENT_TEMPORARILY_UNAVAILABLE);
             }
-            log.error("Paddle 구독 해지 예약 실패: subscriptionId={}", subscriptionId, e);
+            log.error("Paddle 구독 해지 요청 실패: subscriptionId={}, effectiveFrom={}",
+                    subscriptionId, effectiveFrom, e);
             throw new BusinessException(ErrorCode.PAYMENT_STATUS_CHECK_FAILED);
         } catch (RestClientException | java.time.format.DateTimeParseException e) {
-            log.error("Paddle 구독 해지 예약 실패: subscriptionId={}", subscriptionId, e);
+            log.error("Paddle 구독 해지 요청 실패: subscriptionId={}, effectiveFrom={}",
+                    subscriptionId, effectiveFrom, e);
             throw new BusinessException(ErrorCode.PAYMENT_STATUS_CHECK_FAILED);
         }
     }

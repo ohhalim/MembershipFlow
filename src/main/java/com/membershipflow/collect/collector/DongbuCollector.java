@@ -60,8 +60,15 @@ public class DongbuCollector implements PriceCollector {
 
             if (courseName.isBlank() || priceText.isBlank() || priceText.equals("-")) continue;
 
+            long price;
+            try {
+                price = parsePrice(priceText);
+            } catch (CollectException e) {
+                log.warn("[{}] 가격 파싱 실패 - 종목: {}, 값: {}", SOURCE_NAME, courseName, priceText);
+                continue;
+            }
+
             Integer holes = parseHoles(holesText);
-            long    price = parsePrice(priceText);
             MembershipType membershipType = MembershipTypeMapper.map(membershipRaw);
 
             result.add(new CollectedPrice(

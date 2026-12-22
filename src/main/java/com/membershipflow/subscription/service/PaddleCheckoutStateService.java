@@ -34,9 +34,13 @@ public class PaddleCheckoutStateService {
         SubscriptionPlan plan = planRepository.findByIdAndActiveTrue(planId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SUBSCRIPTION_NOT_FOUND));
         subscriptionRepository.findByMemberId(memberId)
-                .filter(subscription -> subscription.isActive())
                 .ifPresent(subscription -> {
-                    throw new BusinessException(ErrorCode.SUBSCRIPTION_ALREADY_EXISTS);
+                    if (subscription.isActive()) {
+                        throw new BusinessException(ErrorCode.SUBSCRIPTION_ALREADY_EXISTS);
+                    }
+                    if (subscription.isUnsettledPaddleSubscription()) {
+                        throw new BusinessException(ErrorCode.SUBSCRIPTION_CANCEL_REQUIRED);
+                    }
                 });
 
         LocalDateTime now = LocalDateTime.now();

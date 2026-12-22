@@ -23,6 +23,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -188,12 +190,39 @@ class SubscriptionServiceTest {
     }
 
     @Test
+    @DisplayName("결제가 밀린 Paddle 구독 조회는 먼저 해지가 필요하다고 알린다")
+    void getMySubscription_unpaidPaddleSubscription_requiresCancel() {
+        Subscription unpaid = Subscription.paddle(member, plan, "ctm_test", "sub_test",
+                LocalDateTime.now().minusMonths(1), LocalDateTime.now().minusHours(1));
+        unpaid.syncPaddlePastDue(LocalDateTime.now());
+        given(subscriptionRepository.findByMemberId(member.getId())).willReturn(Optional.of(unpaid));
+
+        var response = subscriptionService.getMySubscription(member.getId());
+
+        assertThat(response.serviceActive()).isFalse();
+        assertThat(response.cancelRequired()).isTrue();
+    }
+
+    @Test
+    @DisplayName("결제가 밀린 Toss 구독 조회는 새 결제를 막지 않는다")
+    void getMySubscription_unpaidTossSubscription_doesNotRequireCancel() {
+        Subscription unpaid = subscriptionDueAt(LocalDateTime.now().minusHours(1));
+        unpaid.paymentFailed("한도 초과");
+        given(subscriptionRepository.findByMemberId(member.getId())).willReturn(Optional.of(unpaid));
+
+        var response = subscriptionService.getMySubscription(member.getId());
+
+        assertThat(response.status()).isEqualTo(SubscriptionStatus.PAYMENT_FAILED);
+        assertThat(response.cancelRequired()).isFalse();
+    }
+
+    @Test
     @DisplayName("Paddle 구독 해지는 외부 해지 예약 성공 후 내부 상태를 반영한다")
     void cancel_paddleSubscription_schedulesExternalCancellationFirst() {
         LocalDateTime serviceEndsAt = LocalDateTime.of(2026, 9, 24, 10, 0);
         given(cancellationStateService.prepare(member.getId())).willReturn(
                 new SubscriptionCancellationStateService.CancellationContext(
-                        PaymentProvider.PADDLE, "sub_test"));
+                        PaymentProvider.PADDLE, "sub_test", false));
         given(paddlePaymentsClient.cancelSubscription("sub_test"))
                 .willReturn(new PaddlePaymentsClient.CancellationResult(serviceEndsAt));
         var expected = new com.membershipflow.subscription.dto.CancelResponse(
@@ -207,6 +236,44 @@ class SubscriptionServiceTest {
         then(paddlePaymentsClient).should().cancelSubscription("sub_test");
         then(cancellationStateService).should()
                 .completePaddle(member.getId(), serviceEndsAt);
+    }
+
+    @Test
+    @DisplayName("결제 실패나 일시정지 상태의 Paddle 구독 해지는 즉시 해지로 요청한다")
+    void cancel_unpaidPaddleSubscription_cancelsImmediately() {
+        LocalDateTime canceledAt = LocalDateTime.of(2026, 9, 25, 10, 0);
+        given(cancellationStateService.prepare(member.getId())).willReturn(
+                new SubscriptionCancellationStateService.CancellationContext(
+                        PaymentProvider.PADDLE, "sub_test", true));
+        given(paddlePaymentsClient.cancelSubscriptionImmediately("sub_test"))
+                .willReturn(new PaddlePaymentsClient.CancellationResult(canceledAt));
+        var expected = new com.membershipflow.subscription.dto.CancelResponse(
+                1L, SubscriptionStatus.CANCELLED, canceledAt, canceledAt);
+        given(cancellationStateService.completePaddleImmediately(
+                member.getId(), "sub_test", canceledAt)).willReturn(expected);
+
+        var result = subscriptionService.cancel(member.getId());
+
+        assertThat(result).isEqualTo(expected);
+        then(paddlePaymentsClient).should(never()).cancelSubscription(anyString());
+    }
+
+    @Test
+    @DisplayName("Paddle 결제가 완료되지 않은 구독이 있으면 결제 준비를 차단한다")
+    void prepare_unpaidPaddleSubscription_throwsBeforeAttemptCreation() {
+        Subscription unpaid = Subscription.paddle(member, plan, "ctm_test", "sub_test",
+                LocalDateTime.now().minusMonths(1), LocalDateTime.now().minusHours(1));
+        unpaid.syncPaddlePastDue(LocalDateTime.now());
+        given(memberRepository.findByIdForUpdate(member.getId())).willReturn(Optional.of(member));
+        given(planRepository.findByIdAndActiveTrue(1L)).willReturn(Optional.of(plan));
+        given(subscriptionRepository.findByMemberId(member.getId())).willReturn(Optional.of(unpaid));
+
+        assertThatThrownBy(() -> subscriptionService.prepare(member.getId(), 1L))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.SUBSCRIPTION_CANCEL_REQUIRED);
+
+        then(billingAttemptRepository).should(never()).save(any());
     }
 
     @Test
@@ -267,7 +334,8 @@ class SubscriptionServiceTest {
                 .willThrow(new BusinessException(ErrorCode.PAYMENT_FAILED_ERROR));
         given(tossPaymentsClient.findPaymentByOrderId("AUTO-1-20260725000000-0"))
                 .willReturn(Optional.of(new TossPaymentsClient.PaymentResponse(
-                        "recovered-payment-key", "2026-07-25", 9900, null)));
+                        "recovered-payment-key", "AUTO-1-20260725000000-0", "DONE", "BILLING",
+                        "2026-07-25", 9900, null)));
 
         subscriptionService.processBilling(SUBSCRIPTION_ID);
 
@@ -281,6 +349,57 @@ class SubscriptionServiceTest {
                 .isEqualTo("recovered-payment-key");
         assertThat(sub.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
         assertThat(sub.getNextBillingAt()).isAfter(LocalDateTime.now());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ABORTED, BILLING", "EXPIRED, BILLING", "DONE, NORMAL"})
+    @DisplayName("주문 조회 결과가 완료된 자동결제가 아니면 결제 실패로 기록한다")
+    void processBilling_lookupWithoutCompletedBilling_recordsFailure(String status, String type) {
+        LocalDateTime nextBillingAt = LocalDateTime.of(2026, 7, 25, 0, 0);
+        Subscription sub = subscriptionDueAt(nextBillingAt);
+        stubFailedChargeWithLookup(sub, status, type);
+
+        subscriptionService.processBilling(SUBSCRIPTION_ID);
+
+        ArgumentCaptor<PaymentHistory> historyCaptor =
+                ArgumentCaptor.forClass(PaymentHistory.class);
+        then(paymentHistoryRepository).should().save(historyCaptor.capture());
+        assertThat(historyCaptor.getValue().getStatus()).isEqualTo(PaymentStatus.FAIL);
+        assertThat(sub.getStatus()).isEqualTo(SubscriptionStatus.PAYMENT_FAILED);
+        assertThat(sub.getNextBillingAt()).isEqualTo(nextBillingAt);
+    }
+
+    @Test
+    @DisplayName("주문 조회 결과가 처리 중이면 상태를 바꾸지 않고 다음 배치에서 같은 주문번호로 확인한다")
+    void processBilling_lookupInProgress_keepsStateForNextRun() {
+        LocalDateTime nextBillingAt = LocalDateTime.of(2026, 7, 25, 0, 0);
+        Subscription sub = subscriptionDueAt(nextBillingAt);
+        stubFailedChargeWithLookup(sub, "IN_PROGRESS", "BILLING");
+
+        assertThatThrownBy(() -> subscriptionService.processBilling(SUBSCRIPTION_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.PAYMENT_STATUS_CHECK_FAILED);
+
+        then(paymentHistoryRepository).should(never()).save(any());
+        assertThat(sub.getStatus()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(sub.getFailCount()).isZero();
+        assertThat(sub.getNextBillingAt()).isEqualTo(nextBillingAt);
+    }
+
+    private void stubFailedChargeWithLookup(Subscription sub, String status, String type) {
+        given(subscriptionRepository.findByIdForUpdate(SUBSCRIPTION_ID))
+                .willReturn(Optional.of(sub));
+        given(billingKeyEncryptor.decrypt("enc-key")).willReturn("raw-key");
+        given(plan.getPrice()).willReturn(9900);
+        given(plan.getName()).willReturn("프리미엄");
+        given(tossPaymentsClient.charge(
+                anyString(), anyString(), anyInt(), anyString(), anyString()))
+                .willThrow(new BusinessException(ErrorCode.PAYMENT_FAILED_ERROR));
+        given(tossPaymentsClient.findPaymentByOrderId("AUTO-1-20260725000000-0"))
+                .willReturn(Optional.of(new TossPaymentsClient.PaymentResponse(
+                        "payment-key", "AUTO-1-20260725000000-0", status, type,
+                        null, 9900, null)));
     }
 
     @Test
