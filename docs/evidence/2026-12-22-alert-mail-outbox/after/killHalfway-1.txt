@@ -1,0 +1,13 @@
+알림 10000건, 가짜 SMTP 메일당 지연 2ms
+강제 종료 시점 SMTP가 받은 메일 5000
+강제 종료 직후 outbox [{status=PENDING, attempt_count=0, cnt=5000}, {status=SENDING, attempt_count=1, cnt=1}, {status=SENT, attempt_count=1, cnt=4999}]
+재시작부터 마지막 메일까지 ms 104116
+alert_log 10000
+도착한 회원 10000
+유실 0
+중복 1
+SMTP 동시 연결 최대 1
+최종 outbox [{status=SENT, attempt_count=1, cnt=9999}, {status=SENT, attempt_count=2, cnt=1}]
+앱이 남긴 발송 실패 로그 {}
+CHECK_DONE ms=15846
+PEAK_THREADS 29

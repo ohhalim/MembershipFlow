@@ -1,0 +1,24 @@
+rejectTenPercentOnFirstTry-2 실행의 앱 로그에서 스레드 생성 실패만 집계 (숫자는 N으로 바꿈)
+
+2190 [N.Ns][warning][os,thread] Failed to start thread "Unknown thread" - pthread_create failed (EAGAIN) for attributes: stacksize: Nk, guardsize: Nk, detached.
+ 593 Caused by: java.lang.OutOfMemoryError: unable to create native thread: possibly out of memory or process/resource limits reached
+1597 java.lang.OutOfMemoryError: unable to create native thread: possibly out of memory or process/resource limits reached
+
+발송 실패 로그 782건
+
+발송 스레드 안에서 실패한 위치 예시
+java.lang.OutOfMemoryError: unable to create native thread: possibly out of memory or process/resource limits reached
+	at java.base/java.lang.Thread.start0(Native Method)
+	at java.base/java.lang.Thread.start(Thread.java:1553)
+	at java.base/java.lang.System$2.start(System.java:2577)
+	at java.base/jdk.internal.vm.SharedThreadContainer.start(SharedThreadContainer.java:152)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.addWorker(ThreadPoolExecutor.java:953)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.ensurePrestart(ThreadPoolExecutor.java:1609)
+	at java.base/java.util.concurrent.ScheduledThreadPoolExecutor.delayedExecute(ScheduledThreadPoolExecutor.java:346)
+	at java.base/java.util.concurrent.ScheduledThreadPoolExecutor.schedule(ScheduledThreadPoolExecutor.java:579)
+	at org.eclipse.angus.mail.util.TimeoutOutputStream.write(WriteTimeoutSocket.java:436)
+	at org.eclipse.angus.mail.util.TraceOutputStream.write(TraceOutputStream.java:120)
+	at java.base/java.io.BufferedOutputStream.flushBuffer(BufferedOutputStream.java:125)
+	at java.base/java.io.BufferedOutputStream.implFlush(BufferedOutputStream.java:252)
+	at java.base/java.io.BufferedOutputStream.flush(BufferedOutputStream.java:240)
+	at org.eclipse.angus.mail.smtp.SMTPTransport.sendCommand(SMTPTransport.java:2463)
