@@ -30,6 +30,9 @@ import java.util.stream.Collectors;
 public class PriceService {
 
     private static final long MIN_BASE_SEARCH_DAYS = 7;
+    private static final long FREE_CHART_DAYS = 7;
+    private static final PriceChartResponse.Summary EMPTY_SUMMARY =
+            new PriceChartResponse.Summary(null, null, null, null, null, null);
 
     private final MembershipCourseRepository courseRepository;
     private final PriceHistoryRepository priceHistoryRepository;
@@ -58,17 +61,23 @@ public class PriceService {
             throw new BusinessException(ErrorCode.INVALID_DATE_RANGE);
         }
 
-        LocalDate effectiveTo   = to   != null ? to   : LocalDate.now();
+        LocalDate today         = LocalDate.now();
+        LocalDate effectiveTo   = to   != null ? to   : today;
         LocalDate requestedFrom = from != null ? from : effectiveTo.minusDays(30);
 
-        // 비구독자: 최근 7일 clamp
         boolean subscriptionRequired = false;
-        LocalDate effectiveFrom;
-        if (!isSubscriber && requestedFrom.isBefore(effectiveTo.minusDays(7))) {
-            effectiveFrom = effectiveTo.minusDays(7);
+        LocalDate effectiveFrom = requestedFrom;
+        LocalDate freeFrom = today.minusDays(FREE_CHART_DAYS);
+        if (!isSubscriber && requestedFrom.isBefore(freeFrom)) {
+            if (effectiveTo.isBefore(freeFrom)) {
+                return new PriceChartResponse(
+                        courseId, course.getName(),
+                        resolveChartInterval(interval, requestedFrom, effectiveTo),
+                        requestedFrom, effectiveTo,
+                        List.of(), EMPTY_SUMMARY, true);
+            }
             subscriptionRequired = true;
-        } else {
-            effectiveFrom = requestedFrom;
+            effectiveFrom = freeFrom;
         }
 
         LocalDateTime fromDt = effectiveFrom.atStartOfDay();
@@ -156,7 +165,7 @@ public class PriceService {
                                                      LocalDateTime fromDt,
                                                      LocalDateTime toDt) {
         if (points.isEmpty()) {
-            return new PriceChartResponse.Summary(null, null, null, null, null, null);
+            return EMPTY_SUMMARY;
         }
 
         long currentPrice = points.get(points.size() - 1).avgPrice();
