@@ -79,6 +79,7 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - AI_SPRING_BASE_URL=http://backend:8081
       - AI_AGENT_LLM_MODEL=${AI_AGENT_LLM_MODEL:-gemini-2.5-flash}
+      - AI_LLM_FALLBACK_MODELS=${AI_LLM_FALLBACK_MODELS:-gemini-2.5-flash-lite,gemini-3.6-flash}
       - AI_AGENT_DAILY_LIMIT=${AI_AGENT_DAILY_LIMIT:-30}
     mem_limit: 256m
     healthcheck:
