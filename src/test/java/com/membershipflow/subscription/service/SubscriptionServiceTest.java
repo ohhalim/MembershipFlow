@@ -188,6 +188,33 @@ class SubscriptionServiceTest {
     }
 
     @Test
+    @DisplayName("결제가 밀린 Paddle 구독 조회는 먼저 해지가 필요하다고 알린다")
+    void getMySubscription_unpaidPaddleSubscription_requiresCancel() {
+        Subscription unpaid = Subscription.paddle(member, plan, "ctm_test", "sub_test",
+                LocalDateTime.now().minusMonths(1), LocalDateTime.now().minusHours(1));
+        unpaid.syncPaddlePastDue(LocalDateTime.now());
+        given(subscriptionRepository.findByMemberId(member.getId())).willReturn(Optional.of(unpaid));
+
+        var response = subscriptionService.getMySubscription(member.getId());
+
+        assertThat(response.serviceActive()).isFalse();
+        assertThat(response.cancelRequired()).isTrue();
+    }
+
+    @Test
+    @DisplayName("결제가 밀린 Toss 구독 조회는 새 결제를 막지 않는다")
+    void getMySubscription_unpaidTossSubscription_doesNotRequireCancel() {
+        Subscription unpaid = subscriptionDueAt(LocalDateTime.now().minusHours(1));
+        unpaid.paymentFailed("한도 초과");
+        given(subscriptionRepository.findByMemberId(member.getId())).willReturn(Optional.of(unpaid));
+
+        var response = subscriptionService.getMySubscription(member.getId());
+
+        assertThat(response.status()).isEqualTo(SubscriptionStatus.PAYMENT_FAILED);
+        assertThat(response.cancelRequired()).isFalse();
+    }
+
+    @Test
     @DisplayName("Paddle 구독 해지는 외부 해지 예약 성공 후 내부 상태를 반영한다")
     void cancel_paddleSubscription_schedulesExternalCancellationFirst() {
         LocalDateTime serviceEndsAt = LocalDateTime.of(2026, 9, 24, 10, 0);

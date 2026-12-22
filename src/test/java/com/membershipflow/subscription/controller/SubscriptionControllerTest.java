@@ -82,6 +82,7 @@ class SubscriptionControllerTest {
                         1L, "MONTHLY", "월간 구독", 10_000, BillingCycle.MONTHLY),
                 SubscriptionStatus.ACTIVE,
                 true,
+                false,
                 null,
                 LocalDateTime.of(2026, 6, 24, 0, 0),
                 LocalDateTime.of(2026, 7, 24, 0, 0),
@@ -97,6 +98,7 @@ class SubscriptionControllerTest {
                 new SubscriptionResponse.PlanDto(
                         1L, "MONTHLY", "월간 구독", 10_000, BillingCycle.MONTHLY),
                 SubscriptionStatus.CANCELLED,
+                false,
                 false,
                 serviceEndsAt,
                 LocalDateTime.of(2026, 6, 25, 0, 0),
@@ -250,6 +252,7 @@ class SubscriptionControllerTest {
                 .andExpect(jsonPath("$.cardCompany").value("신한카드"))
                 .andExpect(jsonPath("$.plan.billingCycle").value("MONTHLY"))
                 .andExpect(jsonPath("$.serviceActive").value(true))
+                .andExpect(jsonPath("$.cancelRequired").value(false))
                 .andExpect(jsonPath("$.serviceEndsAt").doesNotExist())
                 .andExpect(jsonPath("$.nextBillingAt").isNotEmpty());
     }
