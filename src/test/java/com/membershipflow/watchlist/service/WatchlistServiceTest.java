@@ -62,6 +62,7 @@ class WatchlistServiceTest {
     @DisplayName("비구독자는 5개까지만 찜 등록할 수 있다")
     void add_nonSubscriber_atLimit_throwsLimitExceeded() {
         // given
+        given(memberRepository.findByIdForUpdate(MEMBER_ID)).willReturn(java.util.Optional.of(member));
         given(watchlistRepository.existsByMemberIdAndCourseId(MEMBER_ID, COURSE_ID)).willReturn(false);
         given(subscriptionService.isSubscriber(MEMBER_ID)).willReturn(false);
         given(watchlistRepository.countByMemberId(MEMBER_ID)).willReturn(5L);
@@ -80,7 +81,7 @@ class WatchlistServiceTest {
         given(watchlistRepository.existsByMemberIdAndCourseId(MEMBER_ID, COURSE_ID)).willReturn(false);
         given(subscriptionService.isSubscriber(MEMBER_ID)).willReturn(false);
         given(watchlistRepository.countByMemberId(MEMBER_ID)).willReturn(4L);
-        given(memberRepository.findById(MEMBER_ID)).willReturn(java.util.Optional.of(member));
+        given(memberRepository.findByIdForUpdate(MEMBER_ID)).willReturn(java.util.Optional.of(member));
         given(courseRepository.findById(COURSE_ID)).willReturn(java.util.Optional.of(course));
         given(watchlistRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
@@ -97,7 +98,7 @@ class WatchlistServiceTest {
         // given — 이미 10개 찜한 구독자
         given(watchlistRepository.existsByMemberIdAndCourseId(MEMBER_ID, COURSE_ID)).willReturn(false);
         given(subscriptionService.isSubscriber(MEMBER_ID)).willReturn(true);
-        given(memberRepository.findById(MEMBER_ID)).willReturn(java.util.Optional.of(member));
+        given(memberRepository.findByIdForUpdate(MEMBER_ID)).willReturn(java.util.Optional.of(member));
         given(courseRepository.findById(COURSE_ID)).willReturn(java.util.Optional.of(course));
         given(watchlistRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
