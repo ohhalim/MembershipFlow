@@ -146,7 +146,7 @@ Jsoup HTML 파싱 시 `&amp;` → `&` 디코딩 탓에 regex URL 추출이 0건�
 
 구독 상태에 따라 차트 기간(비구독자 7일 clamp)과 관심 종목 한도(비구독자 3개)를 게이팅한다.
 
-**알림** — 수집 완료 후 `afterCommit()` 트리거. 커밋 전에 알림을 보내면 DB에 없는 값 기준으로 알림이 나간다. STOMP `/user/queue/alert`로 push하고 `alert_log`로 24시간 중복을 막는다.
+**알림** — 수집 완료 후 `afterCommit()` 트리거. 커밋 전에 알림을 보내면 DB에 없는 값 기준으로 알림이 나간다. STOMP `/user/queue/alert`로 push하고 `alert_log`로 23시간 안의 중복을 막아 하루 한 번만 보낸다.
 
 **CI/CD** — main push → 테스트 통과 → Docker 이미지 빌드 → scp로 nginx·Docker Compose·Alloy 설정 EC2 자동 복사 → 백엔드 health gate와 telemetry 상태 검증. 수동 SSH 없이 코드 변경이 즉시 반영된다.
 

@@ -16,6 +16,7 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AlertService {
 
+    private static final Duration RESEND_INTERVAL = Duration.ofHours(23);
+
     private final WatchlistRepository    watchlistRepository;
     private final AlertLogRepository     alertLogRepository;
     private final PriceHistoryRepository priceHistoryRepository;
@@ -36,7 +39,7 @@ public class AlertService {
 
     /**
      * 수집 완료 후 호출 — 목표가 이하 종목에 대해 WebSocket 알림 발송.
-     * 활성 구독자에게만 발송하며(#174), 24시간 내 동일 watchlist에 중복 발송하지 않는다.
+     * 활성 구독자에게만 발송하며(#174), 23시간 내 동일 watchlist에 중복 발송하지 않아 하루 한 번만 보낸다.
      */
     @Transactional
     public void checkAndNotify() {
@@ -68,7 +71,7 @@ public class AlertService {
                         ph -> ph,
                         (a, b) -> a.getPrice() <= b.getPrice() ? a : b));
 
-        LocalDateTime cutoff = LocalDateTime.now().minusHours(24);
+        LocalDateTime cutoff = LocalDateTime.now().minus(RESEND_INTERVAL);
         List<Long> watchlistIds = targets.stream()
                 .map(Watchlist::getId)
                 .toList();
