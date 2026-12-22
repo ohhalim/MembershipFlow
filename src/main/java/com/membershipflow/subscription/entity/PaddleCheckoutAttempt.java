@@ -91,6 +91,10 @@ public class PaddleCheckoutAttempt {
         return status == PaddleCheckoutAttemptStatus.PENDING && expiresAt.isAfter(now);
     }
 
+    public boolean isCompleted() {
+        return status == PaddleCheckoutAttemptStatus.COMPLETED;
+    }
+
     public void complete(LocalDateTime completedAt) {
         this.status = PaddleCheckoutAttemptStatus.COMPLETED;
         this.completedAt = completedAt;
