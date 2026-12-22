@@ -3,6 +3,7 @@ package com.membershipflow.common.logging;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.LoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxy;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -11,6 +12,11 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
@@ -122,5 +128,65 @@ class DiscordLogbackAppenderTest {
         } catch (InterruptedException ignored) {
         }
         assertThat(receivedBodies).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("메시지가 같아도 예외가 다르면 각각 전송한다")
+    void append_sameMessageDifferentThrowable_sendsEach() throws IOException {
+        server = startFakeWebhook();
+        DiscordLogbackAppender appender = startAppender(Clock.systemUTC());
+
+        appender.doAppend(errorEvent(new IllegalStateException("결제 행 오류")));
+        appender.doAppend(errorEvent(new IllegalArgumentException("DB 연결 오류")));
+
+        await().atMost(3, TimeUnit.SECONDS).untilAsserted(() -> assertThat(receivedBodies).hasSize(2));
+    }
+
+    @Test
+    @DisplayName("오류가 계속되면 마지막 전송 후 5분이 지날 때마다 다시 전송한다")
+    void append_ongoingFailure_sendsAgainAfterWindow() throws IOException {
+        server = startFakeWebhook();
+        MutableClock clock = new MutableClock();
+        DiscordLogbackAppender appender = startAppender(clock);
+        IllegalStateException failure = new IllegalStateException("계속되는 오류");
+
+        for (int minute = 0; minute <= 8; minute += 4) {
+            clock.now = Instant.EPOCH.plus(Duration.ofMinutes(minute));
+            appender.doAppend(errorEvent(failure));
+        }
+
+        await().atMost(3, TimeUnit.SECONDS).untilAsserted(() -> assertThat(receivedBodies).hasSize(2));
+    }
+
+    private DiscordLogbackAppender startAppender(Clock clock) {
+        DiscordLogbackAppender appender = new DiscordLogbackAppender(clock);
+        appender.setWebhookUrl("http://localhost:" + server.getAddress().getPort() + "/webhook");
+        appender.start();
+        return appender;
+    }
+
+    private LoggingEvent errorEvent(Throwable throwable) {
+        LoggingEvent event = errorEvent("test.Logger", "Unhandled exception");
+        event.setThrowableProxy(new ThrowableProxy(throwable));
+        return event;
+    }
+
+    private static class MutableClock extends Clock {
+        private Instant now = Instant.EPOCH;
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
     }
 }
