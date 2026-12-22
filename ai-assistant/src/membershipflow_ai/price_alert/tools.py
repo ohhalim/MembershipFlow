@@ -222,6 +222,7 @@ class ToolExecutor:
         )
         return {
             "proposed": True,
+            "saved": False,
             "courseName": self.proposal.course_name,
             "targetPrice": request.target_price,
             "currentPrice": current_price,

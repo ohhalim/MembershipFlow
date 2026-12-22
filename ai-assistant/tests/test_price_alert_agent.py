@@ -66,6 +66,7 @@ async def test_find_price_and_propose_alert_flow() -> None:
     assert [price["source"] for price in results[1]["prices"]] == ["동부회원권", "에이스회원권"]
     assert results[1]["lowest"] == {"source": "동부회원권", "price": 120_000_000}
     assert results[2]["alreadyBelowTarget"] is False
+    assert results[2]["saved"] is False
     assert results[2]["subscriber"] is False
 
 
