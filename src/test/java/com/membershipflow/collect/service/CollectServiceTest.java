@@ -503,6 +503,27 @@ class CollectServiceTest {
     }
 
     @Test
+    @DisplayName("동아 과거 시세는 같은 코스의 날짜별 가격을 모두 저장한다")
+    void collectHistory_sameCourseManyDays_savesAll() {
+        CrawlSource donga = CrawlSource.builder()
+                .name("동아골프").baseUrl("https://www.dongagolf.co.kr")
+                .crawlType(CrawlType.JSOUP).active(true)
+                .build();
+        MembershipCourse course = MembershipCourse.builder()
+                .name("가야").courseType(CourseType.GOLF)
+                .membershipType(MembershipType.REGULAR).build();
+        java.time.LocalDateTime day = java.time.LocalDateTime.of(2026, 12, 1, 7, 0);
+        given(crawlSourceRepository.findByName("동아골프")).willReturn(Optional.of(donga));
+        given(dongaHistoryCollector.collectAll()).willReturn(List.of(
+                new DongaHistoryCollector.HistoricalPrice("가야", CourseType.GOLF, null, 88_000_000L, day),
+                new DongaHistoryCollector.HistoricalPrice("가야", CourseType.GOLF, null, 89_000_000L, day.plusDays(1))));
+        given(membershipCourseRepository.findByNameAndCourseTypeAndMembershipType(
+                "가야", CourseType.GOLF, MembershipType.REGULAR)).willReturn(Optional.of(course));
+
+        assertThat(collectService.collectHistory()).isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("동아 과거 시세의 0 이하 가격은 저장하지 않고 건수를 경고로 남긴다")
     void collectHistory_nonPositivePrice_isNotSaved(CapturedOutput output) {
         CrawlSource donga = CrawlSource.builder()

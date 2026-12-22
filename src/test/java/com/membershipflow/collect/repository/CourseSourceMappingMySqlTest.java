@@ -110,6 +110,26 @@ class CourseSourceMappingMySqlTest {
     }
 
     @Test
+    @Transactional
+    @DisplayName("링크 코드와 이름으로 같은 코스에 연결된 두 행은 최저가 한 건만 저장한다")
+    void keepsLowestPriceWhenKeyAndNameMatchSameCourse() {
+        MembershipCourse course = saveCourse("중복행확인", MembershipType.REGULAR, true);
+        CrawlSource ace = crawlSourceRepository.findByName("에이스회원권").orElseThrow();
+        saveMapping(course, ace, "t02:t02_p01");
+
+        collect("에이스회원권",
+                new CollectedPrice("다른표기", null, CourseType.GOLF, null, null,
+                        253_000_000L, "에이스회원권", "t02:t02_p01"),
+                new CollectedPrice("중복행확인", null, CourseType.GOLF, null, null,
+                        203_000_000L, "에이스회원권", "t02:t02_p02"));
+
+        assertThat(priceHistoryRepository.findAll())
+                .filteredOn(history -> history.getCourse().getId().equals(course.getId()))
+                .extracting(history -> history.getPrice())
+                .containsExactly(203_000_000L);
+    }
+
+    @Test
     @DisplayName("출처의 링크 코드 연결 중 활성 코스만 코스와 함께 읽는다")
     void findsMappingsOfActiveCoursesWithCourse() {
         CrawlSource ace = crawlSourceRepository.findByName("에이스회원권").orElseThrow();
