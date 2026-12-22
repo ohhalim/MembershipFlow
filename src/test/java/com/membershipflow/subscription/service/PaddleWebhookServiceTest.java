@@ -59,7 +59,8 @@ class PaddleWebhookServiceTest {
         service = new PaddleWebhookService(
                 new ObjectMapper(), verifier, priceResolver, attemptRepository,
                 subscriptionRepository, paymentHistoryRepository, webhookEventRepository,
-                new PaddleCouponDiscount("dsc_attendance"));
+                new PaddleCouponDiscount("dsc_attendance"),
+                new PaddleRefundService(paymentHistoryRepository, subscriptionRepository));
 
         Member member = Member.builder().id(10L).email("buyer@test.com").build();
         SubscriptionPlan plan = mock(SubscriptionPlan.class);
