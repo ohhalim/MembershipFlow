@@ -2,6 +2,7 @@ package com.membershipflow.watchlist.repository;
 
 import com.membershipflow.watchlist.entity.AlertLog;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -30,4 +31,8 @@ public interface AlertLogRepository extends JpaRepository<AlertLog, Long> {
             ORDER BY a.sentAt DESC
             """)
     List<AlertLog> findByMemberIdOrderBySentAtDesc(@Param("memberId") Long memberId);
+
+    @Modifying
+    @Query("DELETE FROM AlertLog a WHERE a.watchlist.id = :watchlistId")
+    int deleteByWatchlistId(@Param("watchlistId") Long watchlistId);
 }
