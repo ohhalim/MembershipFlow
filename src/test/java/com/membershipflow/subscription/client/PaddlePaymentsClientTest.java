@@ -298,6 +298,47 @@ class PaddlePaymentsClientTest {
     }
 
     @Test
+    void ensureSubscriptionCanceled_requestsImmediateCancellation() {
+        server.expect(requestTo("https://sandbox-api.paddle.com/subscriptions/sub_test/cancel"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {"effective_from":"immediately"}
+                        """, JsonCompareMode.STRICT))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        client.ensureSubscriptionCanceled("sub_test");
+
+        server.verify();
+    }
+
+    @Test
+    void ensureSubscriptionCanceled_acceptsAlreadyCanceledSubscription() {
+        server.expect(requestTo("https://sandbox-api.paddle.com/subscriptions/sub_test/cancel"))
+                .andRespond(withBadRequest().contentType(MediaType.APPLICATION_JSON).body("""
+                        {"error":{"type":"request_error",
+                          "code":"subscription_is_canceled_action_invalid"}}
+                        """));
+
+        client.ensureSubscriptionCanceled("sub_test");
+
+        server.verify();
+    }
+
+    @Test
+    void ensureSubscriptionCanceled_reportsOtherFailures(CapturedOutput output) {
+        server.expect(requestTo("https://sandbox-api.paddle.com/subscriptions/sub_test/cancel"))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+        assertThatThrownBy(() -> client.ensureSubscriptionCanceled("sub_test"))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(
+                        exception.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_STATUS_CHECK_FAILED));
+
+        assertThat(output.getOut()).contains("ERROR").contains("환불된 Paddle 구독 해지 실패")
+                .contains("status=403");
+        server.verify();
+    }
+
+    @Test
     void cancelSubscription_answersUnavailableAndReportsErrorWhenAuthenticationFails(CapturedOutput output) {
         server.expect(requestTo("https://sandbox-api.paddle.com/subscriptions/sub_test/cancel"))
                 .andRespond(withStatus(HttpStatus.FORBIDDEN));

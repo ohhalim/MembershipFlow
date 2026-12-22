@@ -184,6 +184,16 @@ public class Subscription {
         this.updatedAt = LocalDateTime.now();
     }
 
+    public void endByRefund(LocalDateTime refundedAt) {
+        if (status != SubscriptionStatus.CANCELLED || cancelledAt == null) {
+            this.cancelledAt = refundedAt;
+        }
+        this.status = SubscriptionStatus.CANCELLED;
+        if (refundedAt.isBefore(nextBillingAt)) this.nextBillingAt = refundedAt;
+        if (!isStaleExternalEvent(refundedAt)) this.externalUpdatedAt = refundedAt;
+        this.updatedAt = LocalDateTime.now();
+    }
+
     private boolean isStaleExternalEvent(LocalDateTime occurredAt) {
         return externalUpdatedAt != null && occurredAt.isBefore(externalUpdatedAt);
     }

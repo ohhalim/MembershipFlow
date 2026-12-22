@@ -43,7 +43,7 @@ class SubscriptionControllerTest {
 
     @MockitoBean SubscriptionService subscriptionService;
     @MockitoBean com.membershipflow.subscription.service.PaddleCheckoutService paddleCheckoutService;
-    @MockitoBean com.membershipflow.subscription.service.PaddleWebhookService paddleWebhookService;
+    @MockitoBean com.membershipflow.subscription.service.PaddleWebhookHandler paddleWebhookHandler;
     @MockitoBean JwtAuthenticationFilter jwtAuthenticationFilter;
     @MockitoBean JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     @MockitoBean com.membershipflow.common.security.oauth.CustomOAuth2UserService customOAuth2UserService;
@@ -175,7 +175,7 @@ class SubscriptionControllerTest {
                         .content(body))
                 .andExpect(status().isOk());
 
-        org.mockito.BDDMockito.then(paddleWebhookService)
+        org.mockito.BDDMockito.then(paddleWebhookHandler)
                 .should().handle(body, "ts=1;h1=signature");
     }
 
@@ -185,7 +185,7 @@ class SubscriptionControllerTest {
         String body = "{}";
         org.mockito.BDDMockito.willThrow(
                         new BusinessException(ErrorCode.INVALID_WEBHOOK_SIGNATURE))
-                .given(paddleWebhookService).handle(body, null);
+                .given(paddleWebhookHandler).handle(body, null);
 
         mockMvc.perform(post("/api/v1/subscriptions/paddle/webhook")
                         .contentType("application/json")
@@ -200,7 +200,7 @@ class SubscriptionControllerTest {
         String body = "{\"event_type\":\"subscription.updated\"}";
         org.mockito.BDDMockito.willThrow(
                         new BusinessException(ErrorCode.PAYMENT_WEBHOOK_RETRY_REQUIRED))
-                .given(paddleWebhookService).handle(body, "ts=1;h1=signature");
+                .given(paddleWebhookHandler).handle(body, "ts=1;h1=signature");
 
         mockMvc.perform(post("/api/v1/subscriptions/paddle/webhook")
                         .header("Paddle-Signature", "ts=1;h1=signature")
