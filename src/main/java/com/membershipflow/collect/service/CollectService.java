@@ -122,6 +122,9 @@ public class CollectService {
         try {
             // 외부 사이트 네트워크 I/O — DB 트랜잭션 밖에서 실행
             prices = collector.collect();
+            if (prices.isEmpty()) {
+                throw new CollectException("수집 결과 없음: 가격 행 0건");
+            }
         } catch (CollectException e) {
             Optional<Throwable> networkCause = CollectRetryPolicy.networkCause(e);
             if (networkCause.isPresent() && retryPlanned) {

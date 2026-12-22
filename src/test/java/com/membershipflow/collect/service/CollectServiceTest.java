@@ -427,10 +427,41 @@ class CollectServiceTest {
     }
 
     @Test
+    @DisplayName("파싱 결과가 0건이면 collect_run을 FAIL로 기록하고 저장, 이벤트, 알림을 호출하지 않는다")
+    void collectOne_emptyResult_savesFailRun(CapturedOutput output) {
+        given(collector.collect()).willReturn(List.of());
+        given(collectRunRepository.save(any())).willReturn(run);
+
+        collectService.collectOne(source, collector);
+
+        assertThat(run.getStatus()).isEqualTo(CollectStatus.FAIL);
+        assertThat(run.getErrorMessage()).isEqualTo("수집 결과 없음: 가격 행 0건");
+        then(priceHistoryRepository).should(never()).saveAll(any());
+        then(eventPublisher).should(never()).publishEvent(any());
+        then(alertService).should(never()).checkAndNotify();
+        assertThat(output).contains("ERROR").contains("[동부회원권] 수집 실패: 수집 결과 없음: 가격 행 0건");
+    }
+
+    @Test
+    @DisplayName("파싱 결과가 0건인 실패는 네트워크 오류가 아니므로 다시 시도하지 않는다")
+    void collectAllWithRetry_emptyResult_doesNotRetry() {
+        given(crawlSourceRepository.findAllByActiveTrue()).willReturn(List.of(source));
+        given(collectorRegistry.find("동부회원권")).willReturn(Optional.of(collector));
+        given(collector.collect()).willReturn(List.of());
+        given(collectRunRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+
+        collectService.collectAllWithRetry();
+
+        then(collector).should().collect();
+        assertThat(retryPolicy.waited).isEmpty();
+        assertThat(savedRunStatuses()).containsExactly(CollectStatus.FAIL);
+    }
+
+    @Test
     @DisplayName("수집 결과 저장이 실패하면 collect_run을 FAIL로 기록하고 알림을 호출하지 않는다")
     void collectOne_persistenceThrows_savesFailRunWithoutAlert() {
         // given
-        given(collector.collect()).willReturn(List.of());
+        given(collector.collect()).willReturn(List.of(samplePrice()));
         given(collectRunRepository.save(any())).willReturn(run);
         given(priceHistoryRepository.saveAll(any())).willThrow(new RuntimeException("DB 저장 실패"));
 
@@ -446,7 +477,7 @@ class CollectServiceTest {
     @Test
     @DisplayName("출처 수집 결과 저장이 끝나면 가격 갱신 이벤트를 발행한다")
     void collectOne_saved_publishesPriceDataUpdatedEvent() {
-        given(collector.collect()).willReturn(List.of());
+        given(collector.collect()).willReturn(List.of(samplePrice()));
         given(collectRunRepository.save(any())).willReturn(run);
 
         collectService.collectOne(source, collector);
@@ -505,7 +536,7 @@ class CollectServiceTest {
         given(collectorRegistry.find("동부회원권")).willReturn(Optional.of(collector));
         given(collector.collect())
                 .willThrow(dnsFailure())
-                .willReturn(List.of());
+                .willReturn(List.of(samplePrice()));
         given(collectRunRepository.save(any())).willAnswer(invocation -> invocation.getArgument(0));
 
         collectService.collectAllWithRetry();
@@ -726,7 +757,7 @@ class CollectServiceTest {
         given(collectorRegistry.find("동부회원권")).willReturn(Optional.of(collector));
         given(collector.collect()).willAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
-            return List.of();
+            return List.of(samplePrice());
         });
         given(collectRunRepository.save(any())).willReturn(run);
 
@@ -744,7 +775,7 @@ class CollectServiceTest {
         // given
         given(crawlSourceRepository.findAllByActiveTrue()).willReturn(List.of(source));
         given(collectorRegistry.find("동부회원권")).willReturn(Optional.of(collector));
-        given(collector.collect()).willReturn(List.of());
+        given(collector.collect()).willReturn(List.of(samplePrice()));
         given(collectRunRepository.save(any())).willReturn(run);
 
         long before = java.time.Instant.now().getEpochSecond();
@@ -793,6 +824,11 @@ class CollectServiceTest {
                 batchHeartbeatService,
                 policy,
                 eventPublisher);
+    }
+
+    private static CollectedPrice samplePrice() {
+        return new CollectedPrice("레이크사이드CC", "경기", CourseType.GOLF, MembershipType.REGULAR,
+                18, 438_000_000L, "동부회원권");
     }
 
     private static CollectException dnsFailure() {

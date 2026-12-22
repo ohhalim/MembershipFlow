@@ -52,18 +52,17 @@ public class AnomalyDetectionService {
     private final MemberRepository           memberRepository;
     private final SimpMessagingTemplate      messagingTemplate;
 
-    /** 같은 소스의 직전 CollectRun과 비교해 successCount 급감 여부를 확인한다. */
+    /** 같은 소스에서 저장에 성공한 직전 CollectRun과 비교해 successCount 급감 여부를 확인한다. */
     @Transactional(readOnly = true)
     public void checkCollectDrop(CrawlSource source, CollectRun currentRun) {
         collectRunRepository
-                .findTopBySourceAndIdLessThanOrderByIdDesc(source, currentRun.getId())
+                .findTopBySourceAndIdLessThanAndSuccessCountGreaterThanOrderByIdDesc(source, currentRun.getId(), 0)
                 .ifPresent(previousRun -> evaluateCollectDrop(source, previousRun, currentRun));
     }
 
     private void evaluateCollectDrop(CrawlSource source, CollectRun previousRun, CollectRun currentRun) {
         int previousCount = previousRun.getSuccessCount();
         int currentCount  = currentRun.getSuccessCount();
-        if (previousCount <= 0) return;
         if (currentCount >= previousCount * COLLECT_DROP_RATIO) return;
 
         String detail = String.format("이전=%d건 → 이번=%d건", previousCount, currentCount);
