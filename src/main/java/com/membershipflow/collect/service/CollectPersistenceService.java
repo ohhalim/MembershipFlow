@@ -22,6 +22,8 @@ import com.membershipflow.course.repository.MembershipCourseRepository;
 import com.membershipflow.price.entity.PriceHistory;
 import com.membershipflow.price.repository.PriceHistoryRepository;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -71,6 +73,7 @@ public class CollectPersistenceService {
         int failCount = 0;
         int skippedCount = 0;
         int excludedCount = 0;
+        int nonPositiveCount = 0;
         int sourceKeyMatchedCount = 0;
         List<PriceHistory> toSave = new ArrayList<>();
         Map<String, CourseAlias> aliases = loadAliases();
@@ -78,6 +81,11 @@ public class CollectPersistenceService {
 
         List<MatchedPrice> matched = new ArrayList<>();
         for (CollectedPrice cp : prices) {
+            if (cp.price() <= 0) {
+                log.warn("[{}] 0 이하 가격 저장 제외: {} price={}원", source.getName(), cp.courseName(), cp.price());
+                nonPositiveCount++;
+                continue;
+            }
             try {
                 MembershipCourse course = cp.sourceKey() == null ? null : coursesBySourceKey.get(cp.sourceKey());
                 if (course != null) {
@@ -101,20 +109,30 @@ public class CollectPersistenceService {
 
         Map<Long, List<Long>> otherSourcePrices = loadOtherSourcePrices(source, matched);
 
+        List<MatchedPrice> accepted = new ArrayList<>();
         for (MatchedPrice m : matched) {
             CollectedPrice cp = m.price();
             MembershipCourse course = m.course();
+            List<Long> referencePrices = course.getId() == null ? List.of()
+                    : otherSourcePrices.getOrDefault(course.getId(), List.of());
+            OptionalDouble median = PriceOutlierRule.referenceMedian(referencePrices);
+            if (median.isPresent() && PriceOutlierRule.isOutlier(cp.price(), median.getAsDouble())) {
+                log.warn("[이상탐지] 가격 이상치 저장 제외: source={} courseId={} courseName={} price={}원 다른출처중앙값={}원",
+                        source.getName(), course.getId(), course.getName(), cp.price(),
+                        Math.round(median.getAsDouble()));
+                excludedCount++;
+                continue;
+            }
+            accepted.add(m);
+        }
+
+        Collection<MatchedPrice> lowestPrices = keepLowestPerCourse(source, accepted);
+        int duplicateCount = accepted.size() - lowestPrices.size();
+
+        for (MatchedPrice m : lowestPrices) {
+            CollectedPrice cp = m.price();
+            MembershipCourse course = m.course();
             try {
-                List<Long> referencePrices = course.getId() == null ? List.of()
-                        : otherSourcePrices.getOrDefault(course.getId(), List.of());
-                OptionalDouble median = PriceOutlierRule.referenceMedian(referencePrices);
-                if (median.isPresent() && PriceOutlierRule.isOutlier(cp.price(), median.getAsDouble())) {
-                    log.warn("[이상탐지] 가격 이상치 저장 제외: source={} courseId={} courseName={} price={}원 다른출처중앙값={}원",
-                            source.getName(), course.getId(), course.getName(), cp.price(),
-                            Math.round(median.getAsDouble()));
-                    excludedCount++;
-                    continue;
-                }
                 PriceHistory priceHistory = PriceHistory.builder()
                         .course(course)
                         .source(source)
@@ -139,9 +157,27 @@ public class CollectPersistenceService {
         run.complete(successCount, failCount);
         CollectRun savedRun = collectRunRepository.save(run);
 
-        log.info("[{}] 저장 완료: 성공={}, 실패={}, 미매칭 건너뜀={}, 이상치 제외={}, 링크 코드 매칭={}",
-                source.getName(), successCount, failCount, skippedCount, excludedCount, sourceKeyMatchedCount);
+        log.info("[{}] 저장 완료: 성공={}, 실패={}, 미매칭 건너뜀={}, 이상치 제외={}, 0 이하 가격 제외={}, 중복 행 제외={}, 링크 코드 매칭={}",
+                source.getName(), successCount, failCount, skippedCount, excludedCount,
+                nonPositiveCount, duplicateCount, sourceKeyMatchedCount);
         return savedRun;
+    }
+
+    private Collection<MatchedPrice> keepLowestPerCourse(CrawlSource source, List<MatchedPrice> prices) {
+        Map<MembershipCourse, MatchedPrice> lowestByCourse = new LinkedHashMap<>();
+        for (MatchedPrice m : prices) {
+            lowestByCourse.merge(m.course(), m,
+                    (lowest, next) -> next.price().price() < lowest.price().price() ? next : lowest);
+        }
+        List<String> duplicates = prices.stream()
+                .filter(m -> lowestByCourse.get(m.course()) != m)
+                .map(m -> m.price().courseName() + " courseId=" + m.course().getId()
+                        + " price=" + m.price().price() + "원")
+                .toList();
+        if (!duplicates.isEmpty()) {
+            log.warn("[{}] 같은 코스 중복 행 저장 제외: {}건 {}", source.getName(), duplicates.size(), duplicates);
+        }
+        return lowestByCourse.values();
     }
 
     private Map<String, MembershipCourse> loadCoursesBySourceKey(CrawlSource source) {
@@ -178,8 +214,13 @@ public class CollectPersistenceService {
                            List<DongaHistoryCollector.HistoricalPrice> histories) {
         List<PriceHistory> toSave = new ArrayList<>();
         Map<String, CourseAlias> aliases = loadAliases();
+        int nonPositiveCount = 0;
 
         for (DongaHistoryCollector.HistoricalPrice hp : histories) {
+            if (hp.price() <= 0) {
+                nonPositiveCount++;
+                continue;
+            }
             try {
                 MembershipCourse course = findOrRegisterCourse(
                         hp.courseName(), null, null, hp.courseType(),
@@ -200,6 +241,9 @@ public class CollectPersistenceService {
             }
         }
 
+        if (nonPositiveCount > 0) {
+            log.warn("[동아히스토리] 0 이하 가격 저장 제외: {}건", nonPositiveCount);
+        }
         priceHistoryRepository.saveAll(toSave);
         log.info("[동아히스토리] 저장 완료: {}건", toSave.size());
         return toSave.size();

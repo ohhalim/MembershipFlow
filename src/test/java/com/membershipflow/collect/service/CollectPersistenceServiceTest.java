@@ -159,6 +159,98 @@ class CollectPersistenceServiceTest {
     }
 
     @Test
+    @DisplayName("한 출처의 여러 행이 같은 코스로 연결되면 최저가 한 건만 저장하고 제외 건수를 경고로 남긴다")
+    void rowsOfSameCourse_keepsLowestPrice(CapturedOutput output) {
+        given(courseAliasRepository.findAll()).willReturn(List.of());
+        MembershipCourse benest = course(303L, "안성베네스트", MembershipType.PREFERRED);
+        MembershipCourse solmoro = course(37L, "솔모로", MembershipType.REGULAR);
+        given(membershipCourseRepository.findByNameAndCourseTypeAndMembershipType(
+                "안성베네스트", CourseType.GOLF, MembershipType.PREFERRED)).willReturn(Optional.of(benest));
+        given(membershipCourseRepository.findByNameAndCourseTypeAndMembershipType(
+                "솔모로", CourseType.GOLF, MembershipType.REGULAR)).willReturn(Optional.of(solmoro));
+
+        service.saveCollectedPrices(source, run, List.of(
+                price("안성베네스트", null, MembershipType.PREFERRED, 203_000_000L),
+                price("솔모로", null, MembershipType.REGULAR, 88_500_000L),
+                price("안성베네스트", null, MembershipType.PREFERRED, 253_000_000L)));
+
+        assertThat(savedHistories())
+                .extracting(h -> h.getCourse().getId(), PriceHistory::getPrice)
+                .containsExactly(tuple(303L, 203_000_000L), tuple(37L, 88_500_000L));
+        assertThat(benest.getLatestPrice()).isEqualTo(203_000_000L);
+        assertThat(run.getSuccessCount()).isEqualTo(2);
+        assertThat(run.getFailCount()).isZero();
+        assertThat(output.getOut())
+                .contains("[시세닷컴] 같은 코스 중복 행 저장 제외: 1건 [안성베네스트 courseId=303 price=253000000원]")
+                .contains("중복 행 제외=1");
+    }
+
+    @Test
+    @DisplayName("같은 코스의 최저가 행이 이상치면 이상치를 뺀 나머지 중 최저가를 저장한다")
+    void rowsOfSameCourse_outlierIsExcludedBeforeKeepingLowest() {
+        given(courseAliasRepository.findAll()).willReturn(List.of());
+        MembershipCourse hwasan = course(85L, "화산", MembershipType.REGULAR);
+        given(membershipCourseRepository.findByNameAndCourseTypeAndMembershipType(
+                "화산", CourseType.GOLF, MembershipType.REGULAR)).willReturn(Optional.of(hwasan));
+        given(priceHistoryRepository.findLatestPerSourceByCourseIds(List.of(85L))).willReturn(List.of(
+                row(85L, "동부회원권", 1_160_000_000L),
+                row(85L, "동아골프", 1_270_000_000L)));
+
+        service.saveCollectedPrices(source, run, List.of(
+                price("화산", null, MembershipType.REGULAR, 120_000_000L),
+                price("화산", null, MembershipType.REGULAR, 1_300_000_000L),
+                price("화산", null, MembershipType.REGULAR, 1_200_000_000L)));
+
+        assertThat(savedHistories()).extracting(PriceHistory::getPrice).containsExactly(1_200_000_000L);
+        assertThat(run.getSuccessCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("같은 코스의 중복 행은 최저가 행의 링크 코드만 코스에 연결한다")
+    void rowsOfSameCourse_mapsLowestRowSourceKey() {
+        CrawlSource ace = keyMatchingSource();
+        given(courseAliasRepository.findAll()).willReturn(List.of());
+        MembershipCourse benest = course(303L, "안성베네스트", MembershipType.REGULAR);
+        CourseSourceMapping existing = mapping(benest, ace, "b05:b05_p01");
+        given(courseSourceMappingRepository.findActiveCourseMappingsBySource(ace)).willReturn(List.of(existing));
+        given(courseSourceMappingRepository.findByCourseAndSource(benest, ace)).willReturn(Optional.of(existing));
+        given(membershipCourseRepository.findByNameAndCourseTypeAndMembershipType(
+                "안성베네스트", CourseType.GOLF, MembershipType.REGULAR)).willReturn(Optional.of(benest));
+
+        service.saveCollectedPrices(ace, run, List.of(
+                keyedPrice(ace, "안성베네스트", "b05:b05_p01", 203_000_000L),
+                keyedPrice(ace, "안성베네스트", "b05:b05_p02", 253_000_000L)));
+
+        assertThat(savedHistories()).extracting(PriceHistory::getPrice).containsExactly(203_000_000L);
+        assertThat(existing.getSourceKey()).isEqualTo("b05:b05_p01");
+    }
+
+    @Test
+    @DisplayName("0 이하 가격은 코스를 등록하지도 저장하지도 않고 경고를 남긴다")
+    void nonPositivePrice_isExcluded(CapturedOutput output) {
+        given(courseAliasRepository.findAll()).willReturn(List.of());
+        MembershipCourse solmoro = course(37L, "솔모로", MembershipType.REGULAR);
+        given(membershipCourseRepository.findByNameAndCourseTypeAndMembershipType(
+                "솔모로", CourseType.GOLF, MembershipType.REGULAR)).willReturn(Optional.of(solmoro));
+
+        service.saveCollectedPrices(source, run, List.of(
+                price("화산", null, MembershipType.REGULAR, 0L),
+                price("그랜드", null, MembershipType.REGULAR, -10_000L),
+                price("솔모로", null, MembershipType.REGULAR, 88_500_000L)));
+
+        assertThat(savedHistories())
+                .extracting(h -> h.getCourse().getId(), PriceHistory::getPrice)
+                .containsExactly(tuple(37L, 88_500_000L));
+        verify(membershipCourseRepository, never()).save(any());
+        assertThat(run.getSuccessCount()).isEqualTo(1);
+        assertThat(run.getFailCount()).isZero();
+        assertThat(output.getOut())
+                .contains("[시세닷컴] 0 이하 가격 저장 제외: 화산 price=0원")
+                .contains("[시세닷컴] 0 이하 가격 저장 제외: 그랜드 price=-10000원")
+                .contains("0 이하 가격 제외=2");
+    }
+
+    @Test
     @DisplayName("저장할 코스가 없으면 다른 출처 가격을 조회하지 않는다")
     void noMatchedCourse_skipsReferenceLookup() {
         given(courseAliasRepository.findAll()).willReturn(List.of());
