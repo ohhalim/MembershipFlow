@@ -8,6 +8,9 @@ import org.springframework.stereotype.Component;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -41,6 +44,9 @@ public class DongaHttpClient {
     private static final int CONNECT_TIMEOUT_SECONDS = 10;
     private static final int MAX_TIME_SECONDS = 20;
     private static final int MAX_BODY_BYTES = 5 * 1024 * 1024;
+    private static final int CURL_RESOLVE_ERROR = 6;
+    private static final int CURL_CONNECT_ERROR = 7;
+    private static final int CURL_TIMEOUT = 28;
     private static final int CURL_RECV_ERROR = 56;
     private static final Pattern STATUS = Pattern.compile("MF_HTTP_STATUS=(\\d{3})");
 
@@ -82,7 +88,7 @@ public class DongaHttpClient {
 
             if (!process.waitFor(processTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
                 process.destroyForcibly();
-                throw new IOException("동아골프 요청 시간 초과: " + url);
+                throw new SocketTimeoutException("동아골프 요청 시간 초과: " + url);
             }
             return toResponse(url, process.exitValue(), stdout.get(),
                     new String(stderr.get(), StandardCharsets.UTF_8));
@@ -127,8 +133,17 @@ public class DongaHttpClient {
             }
             return new Response(body, cutAtEnd);
         }
-        throw new IOException("동아골프 요청 실패: exit=" + exitCode + ", status=" + status
+        throw requestFailure(exitCode, "동아골프 요청 실패: exit=" + exitCode + ", status=" + status
                 + ", " + firstLine(stderr) + " (" + url + ")");
+    }
+
+    private static IOException requestFailure(int exitCode, String message) {
+        return switch (exitCode) {
+            case CURL_RESOLVE_ERROR -> new UnknownHostException(message);
+            case CURL_CONNECT_ERROR -> new ConnectException(message);
+            case CURL_TIMEOUT -> new SocketTimeoutException(message);
+            default -> new IOException(message);
+        };
     }
 
     private static int parseStatus(String stderr) {
