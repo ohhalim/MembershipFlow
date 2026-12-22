@@ -1,0 +1,5 @@
+== 발송 작업 격리 수준 REPEATABLE READ, 보낼 행이 없을 때 새 발송 행 저장
+ERROR 1205 (HY000) at line 2: Lock wait timeout exceeded; try restarting transaction
+발송 작업이 잡은 잠금	idx_alert_mail_outbox_next_attempt	X	supremum pseudo-record
+== 발송 작업 격리 수준 READ COMMITTED, 보낼 행이 없을 때 새 발송 행 저장
+저장됨
