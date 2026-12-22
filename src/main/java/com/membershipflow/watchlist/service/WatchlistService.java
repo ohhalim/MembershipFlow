@@ -38,6 +38,8 @@ public class WatchlistService {
 
     @Transactional
     public WatchlistResponse add(Long memberId, WatchlistAddRequest req) {
+        Member member = memberRepository.findByIdForUpdate(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REQUEST));
         if (watchlistRepository.existsByMemberIdAndCourseId(memberId, req.courseId())) {
             throw new BusinessException(ErrorCode.WATCHLIST_ALREADY_EXISTS);
         }
@@ -47,8 +49,6 @@ public class WatchlistService {
             throw new BusinessException(ErrorCode.WATCHLIST_LIMIT_EXCEEDED);
         }
 
-        Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REQUEST));
         MembershipCourse course = courseRepository.findById(req.courseId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.COURSE_NOT_FOUND));
 
