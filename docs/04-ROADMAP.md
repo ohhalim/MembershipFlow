@@ -28,17 +28,9 @@
 | 한울회원권 | |
 | 광장회원권 | |
 
-> 다음 세션에서: 위 사이트 중 하나 열어서 시세 페이지 URL + HTML 구조 확인 →
-> Claude에게 "이 URL 구조 까보고 크롤러 짜줘"라고 요청하면 됨.
-
 ## 실행 환경 메모
 
 - 로컬에 MySQL 필요 (`membershipflow` DB). 없으면 docker-compose 추가 예정.
 - `application.yml`: DB는 `DB_USERNAME`/`DB_PASSWORD` 환경변수 (기본 root/root), 포트 8081.
 - 실행: `./gradlew bootRun`
 - API 문서: `/swagger-ui.html`
-
-## 끊는 지점 / 회피 방지
-
-- 이 프로젝트는 **취업 포폴이 본체.** 수익화/신규 아이디어로 범위 키우지 말 것.
-- 막히면 "더 좋은 아이템"으로 도망가지 말고 구현으로 복귀.
