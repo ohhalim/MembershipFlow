@@ -12,6 +12,7 @@ import com.membershipflow.watchlist.dto.WatchlistAddRequest;
 import com.membershipflow.watchlist.dto.WatchlistResponse;
 import com.membershipflow.watchlist.dto.WatchlistUpdateRequest;
 import com.membershipflow.watchlist.entity.Watchlist;
+import com.membershipflow.watchlist.repository.AlertLogRepository;
 import com.membershipflow.watchlist.repository.WatchlistRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -29,6 +30,7 @@ public class WatchlistService {
     private static final int FREE_TIER_LIMIT = 5;
 
     private final WatchlistRepository       watchlistRepository;
+    private final AlertLogRepository        alertLogRepository;
     private final MemberRepository          memberRepository;
     private final MembershipCourseRepository courseRepository;
     private final PriceHistoryRepository    priceHistoryRepository;
@@ -91,6 +93,7 @@ public class WatchlistService {
     @Transactional
     public void delete(Long watchlistId, Long memberId) {
         Watchlist watchlist = getOwnedWatchlist(watchlistId, memberId);
+        alertLogRepository.deleteByWatchlistId(watchlist.getId());
         watchlistRepository.delete(watchlist);
     }
 
