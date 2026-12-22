@@ -65,7 +65,7 @@ public class PaddleWebhookService {
 
         JsonNode data = event.path("data");
         switch (eventType) {
-            case TRANSACTION_COMPLETED -> completeTransaction(data, occurredAt);
+            case TRANSACTION_COMPLETED -> completeOrReportRefusal(eventId, data, occurredAt);
             case TRANSACTION_PAYMENT_FAILED -> failTransaction(data, occurredAt);
             case SUBSCRIPTION_CREATED, SUBSCRIPTION_UPDATED, SUBSCRIPTION_CANCELED ->
                     syncSubscription(data, occurredAt);
@@ -73,6 +73,17 @@ public class PaddleWebhookService {
         }
         webhookEventRepository.save(new PaymentWebhookEvent(
                 PaymentProvider.PADDLE, eventId, eventType, occurredAt));
+    }
+
+    private void completeOrReportRefusal(String eventId, JsonNode data, LocalDateTime occurredAt) {
+        try {
+            completeTransaction(data, occurredAt);
+        } catch (PaddleEventRefusedException e) {
+            log.error("Paddle 결제 완료 이벤트 반영 거절, 결제 내역 대조 필요: "
+                            + "eventId={}, transactionId={}, check={}, code={}",
+                    eventId, data.path("id").asText(), e.getCheck(), e.getErrorCode());
+            throw e;
+        }
     }
 
     private void completeTransaction(JsonNode data, LocalDateTime occurredAt) {
@@ -96,7 +107,8 @@ public class PaddleWebhookService {
         JsonNode customData = data.path("custom_data");
         String attemptId = requiredText(customData, "checkout_attempt_id");
         PaddleCheckoutAttempt attempt = attemptRepository.findByIdForUpdate(attemptId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH));
+                .orElseThrow(() -> new PaddleEventRefusedException(
+                        ErrorCode.PAYMENT_DATA_MISMATCH, "checkout_attempt"));
 
         validateTransaction(data, customData, attempt, transactionId, occurredAt);
 
@@ -113,7 +125,8 @@ public class PaddleWebhookService {
             subscription.resubscribeWithPaddle(
                     attempt.getPlan(), customerId, subscriptionId, occurredAt, nextBillingAt);
         } else {
-            throw new BusinessException(ErrorCode.SUBSCRIPTION_ALREADY_EXISTS);
+            throw new PaddleEventRefusedException(
+                    ErrorCode.SUBSCRIPTION_ALREADY_EXISTS, "active_subscription_exists");
         }
 
         paymentHistoryRepository.save(PaymentHistory.builder()
@@ -131,9 +144,7 @@ public class PaddleWebhookService {
     private void completeRenewal(JsonNode data, Subscription subscription,
                                  String transactionId, PaymentHistory existingHistory,
                                  LocalDateTime occurredAt) {
-        if (!"completed".equals(data.path("status").asText())) {
-            throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
-        }
+        require("completed".equals(data.path("status").asText()), "transaction_status");
         validateRecurringTransaction(data, subscription);
         LocalDateTime nextBillingAt = parseDateTime(
                 requiredText(data.path("billing_period"), "ends_at"));
@@ -239,20 +250,18 @@ public class PaddleWebhookService {
     private void validateTransaction(JsonNode data, JsonNode customData,
                                      PaddleCheckoutAttempt attempt, String transactionId,
                                      LocalDateTime occurredAt) {
-        boolean valid = attempt.isProcessable(occurredAt)
-                && transactionId.equals(attempt.getExternalTransactionId())
-                && "completed".equals(data.path("status").asText())
-                && "automatic".equals(data.path("collection_mode").asText())
-                && "KRW".equals(data.path("currency_code").asText())
-                && attempt.getMember().getId().equals(customData.path("member_id").asLong())
-                && attempt.getPlan().getId().equals(customData.path("plan_id").asLong())
-                && attempt.expectedAmount()
-                    == data.path("details").path("totals").path("grand_total").asInt(-1)
-                && containsExpectedDiscount(data, attempt)
-                && containsExpectedPrice(data.path("items"), attempt);
-        if (!valid) {
-            throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
-        }
+        require(attempt.isProcessable(occurredAt), "attempt_state");
+        require(transactionId.equals(attempt.getExternalTransactionId()), "transaction_id");
+        require("completed".equals(data.path("status").asText()), "transaction_status");
+        require("automatic".equals(data.path("collection_mode").asText()), "collection_mode");
+        require("KRW".equals(data.path("currency_code").asText()), "currency_code");
+        require(attempt.getMember().getId().equals(customData.path("member_id").asLong()),
+                "member_id");
+        require(attempt.getPlan().getId().equals(customData.path("plan_id").asLong()), "plan_id");
+        require(attempt.expectedAmount()
+                == data.path("details").path("totals").path("grand_total").asInt(-1), "grand_total");
+        require(containsExpectedDiscount(data, attempt), "discount_id");
+        require(containsExpectedPrice(data.path("items"), attempt), "price_id");
     }
 
     private boolean containsExpectedDiscount(JsonNode data, PaddleCheckoutAttempt attempt) {
@@ -271,15 +280,12 @@ public class PaddleWebhookService {
     }
 
     private void validateRecurringTransaction(JsonNode data, Subscription subscription) {
-        boolean valid = subscription.getPaymentProvider() == PaymentProvider.PADDLE
-                && "automatic".equals(data.path("collection_mode").asText())
-                && "KRW".equals(data.path("currency_code").asText())
-                && subscription.getPlan().getPrice()
-                    == data.path("details").path("totals").path("grand_total").asInt(-1)
-                && containsExpectedPrice(data.path("items"), subscription);
-        if (!valid) {
-            throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
-        }
+        require(subscription.getPaymentProvider() == PaymentProvider.PADDLE, "payment_provider");
+        require("automatic".equals(data.path("collection_mode").asText()), "collection_mode");
+        require("KRW".equals(data.path("currency_code").asText()), "currency_code");
+        require(subscription.getPlan().getPrice()
+                == data.path("details").path("totals").path("grand_total").asInt(-1), "grand_total");
+        require(containsExpectedPrice(data.path("items"), subscription), "price_id");
     }
 
     private void validateSubscription(JsonNode data, Subscription subscription) {
@@ -327,9 +333,13 @@ public class PaddleWebhookService {
 
     private String requiredText(JsonNode node, String field) {
         String value = node.path(field).asText(null);
-        if (value == null || value.isBlank()) {
-            throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
-        }
+        require(value != null && !value.isBlank(), field + "_missing");
         return value;
+    }
+
+    private void require(boolean satisfied, String check) {
+        if (!satisfied) {
+            throw new PaddleEventRefusedException(ErrorCode.PAYMENT_DATA_MISMATCH, check);
+        }
     }
 }

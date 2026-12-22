@@ -35,8 +35,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class PaddleWebhookServiceTest {
 
     @Mock PaddleWebhookVerifier verifier;
@@ -135,6 +137,80 @@ class PaddleWebhookServiceTest {
                         exception -> assertThat(exception.getErrorCode())
                                 .isEqualTo(ErrorCode.PAYMENT_DATA_MISMATCH));
         assertThat(coupon.getUsedAt()).isNull();
+    }
+
+    @Test
+    void refusedCompletedTransaction_reportsEventTransactionAndFailedCheck(CapturedOutput output) {
+        stubInitialCompletion();
+
+        assertThatThrownBy(() -> service.handle(
+                completedEvent().replace("\"grand_total\":\"10000\"", "\"grand_total\":\"12000\""),
+                "signed-header"))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(output.getOut()).contains("ERROR")
+                .contains("Paddle 결제 완료 이벤트 반영 거절")
+                .contains("eventId=evt_test")
+                .contains("transactionId=txn_test")
+                .contains("check=grand_total")
+                .doesNotContain("buyer@test.com")
+                .doesNotContain("ctm_test")
+                .doesNotContain("signed-header");
+    }
+
+    @Test
+    void refusedCompletedTransaction_reportsActiveSubscription(CapturedOutput output) {
+        stubInitialCompletion();
+        Subscription active = Subscription.paddle(
+                attempt.getMember(), attempt.getPlan(), "ctm_test", "sub_other",
+                LocalDateTime.now(), LocalDateTime.now().plusMonths(1));
+        given(subscriptionRepository.findByMemberId(10L)).willReturn(Optional.of(active));
+
+        assertThatThrownBy(() -> service.handle(completedEvent(), "signed-header"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getErrorCode())
+                                .isEqualTo(ErrorCode.SUBSCRIPTION_ALREADY_EXISTS));
+
+        assertThat(active.getExternalSubscriptionId()).isEqualTo("sub_other");
+        assertThat(output.getOut()).contains("ERROR")
+                .contains("eventId=evt_test")
+                .contains("transactionId=txn_test")
+                .contains("check=active_subscription_exists");
+    }
+
+    @Test
+    void refusedRenewal_reportsEventTransactionAndFailedCheck(CapturedOutput output) {
+        given(webhookEventRepository.existsByPaymentProviderAndExternalEventId(
+                PaymentProvider.PADDLE, "evt_renewal")).willReturn(false);
+        given(paymentHistoryRepository.findByExternalTransactionId("txn_renewal"))
+                .willReturn(Optional.empty());
+        given(subscriptionRepository.findByExternalSubscriptionIdForUpdate("sub_test"))
+                .willReturn(Optional.of(paddleSubscription));
+        given(priceResolver.resolve(BillingCycle.MONTHLY)).willReturn("pri_changed");
+
+        assertThatThrownBy(() -> service.handle(renewalCompletedEvent(), "signed-header"))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(output.getOut()).contains("ERROR")
+                .contains("eventId=evt_renewal")
+                .contains("transactionId=txn_renewal")
+                .contains("check=price_id");
+    }
+
+    @Test
+    void completedTransaction_withoutSubscriptionId_reportsMissingField(CapturedOutput output) {
+        given(webhookEventRepository.existsByPaymentProviderAndExternalEventId(
+                PaymentProvider.PADDLE, "evt_test")).willReturn(false);
+        given(paymentHistoryRepository.findByExternalTransactionId("txn_test"))
+                .willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.handle(
+                completedEvent().replace("\"subscription_id\":\"sub_test\",", ""), "signed-header"))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(output.getOut()).contains("ERROR")
+                .contains("transactionId=txn_test")
+                .contains("check=subscription_id_missing");
     }
 
     @Test
