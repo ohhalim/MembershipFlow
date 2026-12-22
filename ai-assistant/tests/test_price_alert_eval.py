@@ -105,6 +105,13 @@ def test_score_fails_on_invented_amount_forbidden_phrase_and_wrong_proposal() ->
     assert failed == {"amounts", "grounded", "forbidden", "proposal"}
 
 
+def test_score_fails_when_answer_repeats_its_instructions() -> None:
+    score = score_case(case(), "현재가만 안내한다. 시세를 확인해 드릴까요?", [], None)
+
+    assert score["checks"]["no_echo"] is False
+    assert score["answer_ok"] is False
+
+
 def test_summary_counts_errors_apart_from_wrong_answers() -> None:
     good = score_case(case(), "없습니다.", [], None)
     summary = summarize([{"type": "fee", "score": good}, {"type": "fee", "score": None}])

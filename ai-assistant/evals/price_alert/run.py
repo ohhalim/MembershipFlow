@@ -178,7 +178,11 @@ async def run(args: argparse.Namespace) -> None:
     model = build_tool_model(os.environ.get("GEMINI_API_KEY", ""), configured)
     if model is None:
         raise SystemExit("GEMINI_API_KEY 환경변수가 필요합니다")
-    cases = [case for case in load_cases() if case["split"] == args.split]
+    cases = [
+        case
+        for case in load_cases()
+        if case["split"] == args.split and (not args.ids or case["id"] in args.ids)
+    ]
     gate = RequestGate(args.per_minute, args.max_requests)
     conditions: dict[str, Any] = {
         "label": args.label,
@@ -216,6 +220,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--label", required=True)
     parser.add_argument("--split", choices=["dev", "held_out"], default="dev")
+    parser.add_argument("--ids", nargs="+")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--model")
     parser.add_argument("--max-requests", type=int, default=120)

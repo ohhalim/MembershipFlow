@@ -16,7 +16,19 @@ UNITS = {
 NUMBER = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(억|천만|백만|만|천)?")
 MIN_AMOUNT = 10_000
 MARKDOWN = re.compile(r"\*|`|^\s*#{1,6}\s|^\s*\|", re.MULTILINE)
-ANSWER_CHECKS = ("numbers", "amounts", "grounded", "sources", "phrases", "forbidden", "proposal")
+INSTRUCTION_ECHO = re.compile(
+    r"안내한다|덧붙인다|덧붙입니다|말한다|답한다|적는다|하지 않는다|호출한다"
+)
+ANSWER_CHECKS = (
+    "numbers",
+    "amounts",
+    "grounded",
+    "sources",
+    "phrases",
+    "forbidden",
+    "proposal",
+    "no_echo",
+)
 AMOUNT_TEXT = r"(\d[\d,\s억천백만]*)"
 SOURCE_LINK = r"(?:\s|:|의|은|는|이|가|최저가|최고가|현재가|시세)*"
 
@@ -126,6 +138,7 @@ def score_case(
             re.search(phrase, answer) for phrase in expect.get("phrases_none", [])
         ),
         "proposal": actual == expect["proposal"],
+        "no_echo": not INSTRUCTION_ECHO.search(answer),
         "plain_text": not MARKDOWN.search(answer),
     }
     answer_ok = all(checks[name] for name in ANSWER_CHECKS)
