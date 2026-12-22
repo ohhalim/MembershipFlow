@@ -208,17 +208,9 @@ public class PaddleWebhookService {
         }
         validateSubscription(data, subscription);
 
-        JsonNode scheduledChange = data.path("scheduled_change");
-        if ("cancel".equals(scheduledChange.path("action").asText())) {
-            subscription.schedulePaddleCancellation(
-                    parseDateTime(requiredText(scheduledChange, "effective_at")), occurredAt);
-            return;
-        }
-
         String status = requiredText(data, "status");
         switch (status) {
-            case "active", "trialing" -> subscription.syncPaddleActive(
-                    optionalDateTime(data, "next_billed_at"), occurredAt);
+            case "active", "trialing" -> syncActiveSubscription(data, subscription, occurredAt);
             case "past_due" -> subscription.syncPaddlePastDue(occurredAt);
             case "paused" -> subscription.syncPaddleSuspended(occurredAt);
             case "canceled" -> subscription.syncPaddleCanceled(
@@ -227,6 +219,17 @@ public class PaddleWebhookService {
                     occurredAt);
             default -> throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
         }
+    }
+
+    private void syncActiveSubscription(JsonNode data, Subscription subscription,
+                                        LocalDateTime occurredAt) {
+        JsonNode scheduledChange = data.path("scheduled_change");
+        if ("cancel".equals(scheduledChange.path("action").asText())) {
+            subscription.schedulePaddleCancellation(
+                    parseDateTime(requiredText(scheduledChange, "effective_at")), occurredAt);
+            return;
+        }
+        subscription.syncPaddleActive(optionalDateTime(data, "next_billed_at"), occurredAt);
     }
 
     private void validateTransaction(JsonNode data, JsonNode customData,

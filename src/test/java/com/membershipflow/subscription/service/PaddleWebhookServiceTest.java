@@ -353,6 +353,26 @@ class PaddleWebhookServiceTest {
 
     @ParameterizedTest
     @CsvSource({
+            "past_due, PAYMENT_FAILED",
+            "paused, SUSPENDED"
+    })
+    void scheduledCancellation_keepsUnpaidOrPausedStatus(
+            String paddleStatus, SubscriptionStatus expected) {
+        given(webhookEventRepository.existsByPaymentProviderAndExternalEventId(
+                PaymentProvider.PADDLE, "evt_subscription_updated")).willReturn(false);
+        given(subscriptionRepository.findByExternalSubscriptionIdForUpdate("sub_test"))
+                .willReturn(Optional.of(paddleSubscription));
+        given(priceResolver.resolve(BillingCycle.MONTHLY)).willReturn("pri_monthly");
+
+        service.handle(subscriptionUpdatedEvent().replace(
+                "\"status\":\"active\"", "\"status\":\"" + paddleStatus + "\""), "signed-header");
+
+        assertThat(paddleSubscription.getStatus()).isEqualTo(expected);
+        assertThat(paddleSubscription.isActive()).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
             "subscription.paused, paused, SUSPENDED",
             "subscription.past_due, past_due, PAYMENT_FAILED"
     })
