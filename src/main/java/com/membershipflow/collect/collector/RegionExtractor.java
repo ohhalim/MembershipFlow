@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 public final class RegionExtractor {
 
     private static final Pattern LOCATION = Pattern.compile(
-            "^\\S+\\s+(?:[가-힣0-9]+[시군구읍면](?:에|의)?,?(?:\\s|$)|[가-힣]+에\\s+위치)");
+            "^\\S+(?<!에서)\\s+(?:[가-힣]+[시군구읍면](?:에|의)?,?(?:\\s|$)|[가-힣]+에\\s+위치)");
 
     private RegionExtractor() {}
 
