@@ -3,6 +3,7 @@ package com.membershipflow.subscription.repository;
 import com.membershipflow.subscription.entity.BillingAttempt;
 import com.membershipflow.subscription.entity.BillingAttemptStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,6 +16,10 @@ import java.util.Optional;
 
 public interface BillingAttemptRepository extends JpaRepository<BillingAttempt, Long> {
     Optional<BillingAttempt> findByCustomerKey(String customerKey);
+
+    @Modifying
+    @Query("DELETE FROM BillingAttempt ba WHERE ba.member.id = :memberId")
+    int deleteByMemberId(@Param("memberId") Long memberId);
 
     List<BillingAttempt> findAllByMemberIdAndStatusInOrderByIdAsc(
             Long memberId, Collection<BillingAttemptStatus> statuses);

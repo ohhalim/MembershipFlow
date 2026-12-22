@@ -16,7 +16,7 @@ import org.springframework.stereotype.Repository;
 public interface MemberRepository extends JpaRepository<Member, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT m FROM Member m WHERE m.id = :id")
+    @Query("SELECT m FROM Member m WHERE m.id = :id AND m.withdrawnAt IS NULL")
     Optional<Member> findByIdForUpdate(@Param("id") Long id);
 
     Optional<Member> findByProviderAndProviderId(OAuth2Provider provider, String providerId);

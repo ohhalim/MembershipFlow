@@ -120,6 +120,15 @@ public class Subscription {
         this.updatedAt   = LocalDateTime.now();
     }
 
+    public void closeForWithdrawal() {
+        if (status != SubscriptionStatus.CANCELLED) cancel();
+        this.billingKey       = null;
+        this.customerKey      = null;
+        this.cardNumberMasked = null;
+        this.cardCompany      = null;
+        this.updatedAt        = LocalDateTime.now();
+    }
+
     public void schedulePaddleCancellation(LocalDateTime serviceEndsAt,
                                            LocalDateTime externalUpdatedAt) {
         if (isStaleExternalEvent(externalUpdatedAt)) return;

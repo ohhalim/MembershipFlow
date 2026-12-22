@@ -25,6 +25,7 @@ public enum ErrorCode {
     SUBSCRIPTION_NOT_FOUND(HttpStatus.NOT_FOUND,        "SUBSCRIPTION_NOT_FOUND",       "구독 정보를 찾을 수 없습니다."),
     SUBSCRIPTION_ALREADY_EXISTS(HttpStatus.CONFLICT,    "SUBSCRIPTION_ALREADY_EXISTS",  "이미 구독 중입니다."),
     SUBSCRIPTION_CANCEL_REQUIRED(HttpStatus.CONFLICT,   "SUBSCRIPTION_CANCEL_REQUIRED", "결제가 완료되지 않았거나 일시정지된 기존 구독이 있습니다. 기존 구독을 해지한 뒤 다시 시도해 주세요."),
+    WITHDRAWAL_SUBSCRIPTION_ACTIVE(HttpStatus.CONFLICT, "WITHDRAWAL_SUBSCRIPTION_ACTIVE", "구독을 먼저 해지한 뒤 탈퇴해 주세요."),
     PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT,            "PAYMENT_IN_PROGRESS",          "이미 진행 중인 결제가 있습니다."),
     SUBSCRIPTION_REQUIRED(HttpStatus.FORBIDDEN,         "SUBSCRIPTION_REQUIRED",        "구독이 필요한 기능입니다."),
     BILLING_KEY_ISSUE_FAILED(HttpStatus.BAD_GATEWAY,    "BILLING_KEY_ISSUE_FAILED",     "빌링 키 발급에 실패했습니다."),
