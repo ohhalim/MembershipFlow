@@ -8,6 +8,7 @@ import com.membershipflow.member.dto.MemberProfileResponse;
 import com.membershipflow.member.dto.TokenRefreshResponse;
 import com.membershipflow.member.entity.OAuth2UserPrincipal;
 import com.membershipflow.member.repository.MemberRepository;
+import com.membershipflow.member.service.MemberWithdrawalService;
 import com.membershipflow.member.service.RefreshTokenService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,6 +33,7 @@ public class AuthController {
     private final JwtTokenProvider jwtTokenProvider;
     private final RefreshTokenService refreshTokenService;
     private final MemberRepository memberRepository;
+    private final MemberWithdrawalService memberWithdrawalService;
 
     @Value("${app.cookie.secure:false}")
     private boolean cookieSecure;
@@ -53,8 +56,22 @@ public class AuthController {
             throw new BusinessException(ErrorCode.UNAUTHORIZED);
         }
         return memberRepository.findById(principal.getMemberId())
+                .filter(member -> !member.isWithdrawn())
                 .map(MemberProfileResponse::from)
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
+    }
+
+    @DeleteMapping("/me")
+    public ResponseEntity<Void> withdraw(
+            @AuthenticationPrincipal OAuth2UserPrincipal principal,
+            HttpServletResponse response) {
+        if (principal == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        memberWithdrawalService.withdraw(principal.getMemberId());
+        clearRefreshCookie(response);
+        clearAccessCookie(response);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/refresh")

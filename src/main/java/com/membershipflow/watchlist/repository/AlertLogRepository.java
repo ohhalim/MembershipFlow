@@ -35,4 +35,11 @@ public interface AlertLogRepository extends JpaRepository<AlertLog, Long> {
     @Modifying
     @Query("DELETE FROM AlertLog a WHERE a.watchlist.id = :watchlistId")
     int deleteByWatchlistId(@Param("watchlistId") Long watchlistId);
+
+    @Modifying
+    @Query("""
+            DELETE FROM AlertLog a
+            WHERE a.watchlist.id IN (SELECT w.id FROM Watchlist w WHERE w.member.id = :memberId)
+            """)
+    int deleteByMemberId(@Param("memberId") Long memberId);
 }
