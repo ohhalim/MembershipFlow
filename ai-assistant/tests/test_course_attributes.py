@@ -81,6 +81,23 @@ def test_ground_drops_unsupported_fact(facts: dict[str, Any], reason: dict[str, 
 
 
 @pytest.mark.parametrize(
+    ("value", "evidence", "inferred"),
+    [
+        ("경기", "경기도 여주시", set()),
+        ("경기", "여주시", {"region"}),
+        ("충남", "경기도 여주시", {"region"}),
+    ],
+)
+def test_ground_marks_region_not_named_in_evidence(
+    value: str, evidence: str, inferred: set[str]
+) -> None:
+    result = ground(attributes(region={"value": value, "evidence": evidence}), SOURCE)
+
+    assert result.inferred == inferred
+    assert result.attributes.region is not None
+
+
+@pytest.mark.parametrize(
     ("text", "expected"),
     [
         ("강남에서 40분거리", {40}),

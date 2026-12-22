@@ -36,11 +36,13 @@ def build_report(
     by_id = {course["id"]: course for course in courses}
     predictions: dict[str, dict[str, dict[str, Any]]] = {}
     rejected: collections.Counter[str] = collections.Counter()
+    inferred: collections.Counter[str] = collections.Counter()
     for row in rows:
         source = source_text(by_id[row["courseIds"][0]])
         raw = CourseAttributes.model_validate(row["raw"])
         checked = ground(raw, source)
         rejected.update(f"{name}:{reason}" for name, reason in checked.rejected.items())
+        inferred.update(checked.inferred)
         predictions[row["key"]] = {
             "regex": regex_attributes(source),
             "llm": flat_values(raw.model_dump(mode="json")),
@@ -54,6 +56,7 @@ def build_report(
         "inputTokens": sum(row["inputTokens"] for row in rows),
         "outputTokens": sum(row["outputTokens"] for row in rows),
         "rejected": dict(sorted(rejected.items())),
+        "inferred": dict(inferred),
         "filled": {
             method: {
                 name: sum(item[method][name] is not None for item in predictions.values())

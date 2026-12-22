@@ -5,6 +5,31 @@ from dataclasses import dataclass, field
 
 from membershipflow_ai.course_attributes.schema import CourseAttributes
 
+REGION_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("서울", "서울"),
+    ("인천", "인천"),
+    ("경기", "경기"),
+    ("강원", "강원"),
+    ("충청북", "충북"),
+    ("충북", "충북"),
+    ("충청남", "충남"),
+    ("충남", "충남"),
+    ("대전", "대전"),
+    ("세종", "세종"),
+    ("전라북", "전북"),
+    ("전북", "전북"),
+    ("전라남", "전남"),
+    ("전남", "전남"),
+    ("광주광역", "광주"),
+    ("경상북", "경북"),
+    ("경북", "경북"),
+    ("경상남", "경남"),
+    ("경남", "경남"),
+    ("대구", "대구"),
+    ("부산", "부산"),
+    ("울산", "울산"),
+    ("제주", "제주"),
+)
 MIN_HOLES = 6
 MAX_HOLES = 108
 MAX_DRIVE_MINUTES = 300
@@ -15,6 +40,7 @@ MIN_EVIDENCE_LENGTH = 2
 class GroundedAttributes:
     attributes: CourseAttributes
     rejected: dict[str, str] = field(default_factory=dict)
+    inferred: frozenset[str] = frozenset()
 
 
 def compact(text: str) -> str:
@@ -50,6 +76,11 @@ def holes_supported(total: int, evidence: str) -> bool:
     if total in values:
         return True
     return len(values) > 1 and total == sum(values)
+
+
+def region_named(region: str, evidence: str) -> bool:
+    flat = compact(evidence)
+    return any(value == region and prefix in flat for prefix, value in REGION_PREFIXES)
 
 
 def _reject_reason(name: str, attributes: CourseAttributes, source: str) -> str | None:
@@ -88,4 +119,6 @@ def ground(attributes: CourseAttributes, source: str) -> GroundedAttributes:
         if reason is not None:
             rejected[name] = reason
     kept = attributes.model_copy(update=dict.fromkeys(rejected))
-    return GroundedAttributes(kept, rejected)
+    region = kept.region
+    inferred = region is not None and not region_named(region.value, region.evidence)
+    return GroundedAttributes(kept, rejected, frozenset({"region"} if inferred else ()))
