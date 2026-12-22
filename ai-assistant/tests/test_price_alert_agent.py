@@ -35,6 +35,7 @@ def test_tool_names_match_dispatch_names() -> None:
     assert [tool_name(schema) for schema in TOOL_SCHEMAS] == [
         "FindCourse",
         "GetLatestPrices",
+        "GetCourseInfo",
         "ListMyWatchlist",
         "ProposeAlert",
     ]

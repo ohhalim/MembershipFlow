@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,16 +14,35 @@ from membershipflow_ai.price_alert.backend import (
 )
 
 MAX_TARGET_PRICE = 100_000_000_000
+MAX_INTRO_CHARS = 200
+MAX_DETAIL_CHARS = 100
+MAX_GRADE_CHARS = 30
+MAX_GREEN_FEES = 10
+COURSE_INFO_NOTICE = "등록된 소개 자료 기준이며 현재와 다를 수 있다"
+COURSE_INFO_MISSING = "등록된 요금과 소개 정보가 없다"
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+MONEY_SENTENCE = re.compile(
+    r"시세|현재가|거래가|분양가|\d\s*(?:억|천만|백만|만)\s*원?|\d,\d{3}\s*원"
+)
 
 
 class FindCourse(BaseModel):
     """회원권 종목을 이름으로 검색한다. 이름 일부만 넣어도 된다."""
 
-    query: str = Field(min_length=1, description="골프장이나 콘도 이름, 일부만 넣어도 된다")
+    query: str = Field(
+        min_length=1,
+        description="골프장이나 콘도 이름, 일부만 넣어도 된다. CC, 골프장 같은 말은 뺀다",
+    )
 
 
 class GetLatestPrices(BaseModel):
     """종목의 거래소별 최신 시세를 조회한다."""
+
+    course_id: int = Field(description="FindCourse 결과의 id")
+
+
+class GetCourseInfo(BaseModel):
+    """골프장의 등급별 그린피, 캐디피, 카트비, 홀 수, 위치, 소개를 조회한다. 시세는 없다."""
 
     course_id: int = Field(description="FindCourse 결과의 id")
 
@@ -41,6 +61,7 @@ class ProposeAlert(BaseModel):
 TOOL_SCHEMAS: tuple[type[BaseModel], ...] = (
     FindCourse,
     GetLatestPrices,
+    GetCourseInfo,
     ListMyWatchlist,
     ProposeAlert,
 )
@@ -48,6 +69,20 @@ TOOL_SCHEMAS: tuple[type[BaseModel], ...] = (
 
 def tool_name(schema: type[BaseModel]) -> str:
     return str(convert_to_openai_tool(schema)["function"]["name"])
+
+
+def clip(value: Any, limit: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = " ".join(value.split())
+    return text if len(text) <= limit else f"{text[:limit].rstrip()}…"
+
+
+def intro_text(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    kept = [part for part in SENTENCE_END.split(value) if not MONEY_SENTENCE.search(part)]
+    return clip(" ".join(kept), MAX_INTRO_CHARS) or None
 
 
 @dataclass(frozen=True)
@@ -66,6 +101,7 @@ class ToolExecutor:
         self._handlers = {
             tool_name(FindCourse): self._find_course,
             tool_name(GetLatestPrices): self._latest_prices,
+            tool_name(GetCourseInfo): self._course_info,
             tool_name(ListMyWatchlist): self._watchlist,
             tool_name(ProposeAlert): self._propose_alert,
         }
@@ -114,6 +150,33 @@ class ToolExecutor:
                 }
                 for price in prices
             ]
+        }
+
+    async def _course_info(self, args: dict[str, Any]) -> dict[str, Any]:
+        course = await self._backend.course(GetCourseInfo.model_validate(args).course_id)
+        base = {key: course.get(key) for key in ("name", "region", "holes")}
+        info = course.get("info")
+        if not isinstance(info, dict):
+            return {**base, "info": None, "notice": COURSE_INFO_MISSING}
+        fees = info.get("greenFees")
+        return {
+            **base,
+            "info": {
+                "address": clip(info.get("address"), MAX_DETAIL_CHARS),
+                "greenFees": [
+                    {
+                        "grade": clip(fee.get("grade"), MAX_GRADE_CHARS),
+                        "weekday": fee.get("weekday"),
+                        "weekend": fee.get("weekend"),
+                    }
+                    for fee in (fees if isinstance(fees, list) else [])[:MAX_GREEN_FEES]
+                ],
+                "caddieFee": clip(info.get("caddieFee"), MAX_DETAIL_CHARS),
+                "cartFee": clip(info.get("cartFee"), MAX_DETAIL_CHARS),
+                "membershipIntro": intro_text(info.get("membershipIntro")),
+                "courseIntro": intro_text(info.get("courseIntro")),
+            },
+            "notice": COURSE_INFO_NOTICE,
         }
 
     async def _watchlist(self, args: dict[str, Any]) -> dict[str, Any]:
