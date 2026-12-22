@@ -11,6 +11,7 @@ import com.membershipflow.member.repository.MemberRepository;
 import com.membershipflow.price.repository.PriceHistoryRepository;
 import com.membershipflow.subscription.service.SubscriptionService;
 import com.membershipflow.watchlist.dto.WatchlistAddRequest;
+import com.membershipflow.watchlist.repository.AlertLogRepository;
 import com.membershipflow.watchlist.repository.WatchlistRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +35,7 @@ class WatchlistServiceTest {
     private static final long COURSE_ID = 10L;
 
     @Mock WatchlistRepository        watchlistRepository;
+    @Mock AlertLogRepository         alertLogRepository;
     @Mock MemberRepository           memberRepository;
     @Mock MembershipCourseRepository courseRepository;
     @Mock PriceHistoryRepository     priceHistoryRepository;
