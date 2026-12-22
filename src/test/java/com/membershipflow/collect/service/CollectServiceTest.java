@@ -472,6 +472,33 @@ class CollectServiceTest {
     }
 
     @Test
+    @DisplayName("동아 과거 시세의 0 이하 가격은 저장하지 않고 건수를 경고로 남긴다")
+    void collectHistory_nonPositivePrice_isNotSaved(CapturedOutput output) {
+        CrawlSource donga = CrawlSource.builder()
+                .name("동아골프").baseUrl("https://www.dongagolf.co.kr")
+                .crawlType(CrawlType.JSOUP).active(true)
+                .build();
+        MembershipCourse course = MembershipCourse.builder()
+                .name("가야").courseType(CourseType.GOLF)
+                .membershipType(MembershipType.REGULAR).build();
+        java.time.LocalDateTime day = java.time.LocalDateTime.of(2026, 12, 1, 7, 0);
+        given(crawlSourceRepository.findByName("동아골프")).willReturn(Optional.of(donga));
+        given(dongaHistoryCollector.collectAll()).willReturn(List.of(
+                new DongaHistoryCollector.HistoricalPrice("가야", CourseType.GOLF, null, 0L, day),
+                new DongaHistoryCollector.HistoricalPrice("가야", CourseType.GOLF, null, 89_000_000L, day.plusDays(1))));
+        given(membershipCourseRepository.findByNameAndCourseTypeAndMembershipType(
+                "가야", CourseType.GOLF, MembershipType.REGULAR)).willReturn(Optional.of(course));
+
+        int saved = collectService.collectHistory();
+
+        assertThat(saved).isEqualTo(1);
+        ArgumentCaptor<List<PriceHistory>> captor = ArgumentCaptor.captor();
+        then(priceHistoryRepository).should().saveAll(captor.capture());
+        assertThat(captor.getValue()).extracting(PriceHistory::getPrice).containsExactly(89_000_000L);
+        assertThat(output).contains("[동아히스토리] 0 이하 가격 저장 제외: 1건");
+    }
+
+    @Test
     @DisplayName("정기 수집에서 DNS 조회 실패로 실패한 출처는 1분 뒤 다시 수집하고, 성공하면 ERROR를 남기지 않는다")
     void collectAllWithRetry_networkFailureThenSuccess_retriesWithoutError(CapturedOutput output) {
         given(crawlSourceRepository.findAllByActiveTrue()).willReturn(List.of(source));

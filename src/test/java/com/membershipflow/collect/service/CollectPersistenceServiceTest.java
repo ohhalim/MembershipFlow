@@ -159,6 +159,31 @@ class CollectPersistenceServiceTest {
     }
 
     @Test
+    @DisplayName("0 이하 가격은 코스를 등록하지도 저장하지도 않고 경고를 남긴다")
+    void nonPositivePrice_isExcluded(CapturedOutput output) {
+        given(courseAliasRepository.findAll()).willReturn(List.of());
+        MembershipCourse solmoro = course(37L, "솔모로", MembershipType.REGULAR);
+        given(membershipCourseRepository.findByNameAndCourseTypeAndMembershipType(
+                "솔모로", CourseType.GOLF, MembershipType.REGULAR)).willReturn(Optional.of(solmoro));
+
+        service.saveCollectedPrices(source, run, List.of(
+                price("화산", null, MembershipType.REGULAR, 0L),
+                price("그랜드", null, MembershipType.REGULAR, -10_000L),
+                price("솔모로", null, MembershipType.REGULAR, 88_500_000L)));
+
+        assertThat(savedHistories())
+                .extracting(h -> h.getCourse().getId(), PriceHistory::getPrice)
+                .containsExactly(tuple(37L, 88_500_000L));
+        verify(membershipCourseRepository, never()).save(any());
+        assertThat(run.getSuccessCount()).isEqualTo(1);
+        assertThat(run.getFailCount()).isZero();
+        assertThat(output.getOut())
+                .contains("[시세닷컴] 0 이하 가격 저장 제외: 화산 price=0원")
+                .contains("[시세닷컴] 0 이하 가격 저장 제외: 그랜드 price=-10000원")
+                .contains("0 이하 가격 제외=2");
+    }
+
+    @Test
     @DisplayName("저장할 코스가 없으면 다른 출처 가격을 조회하지 않는다")
     void noMatchedCourse_skipsReferenceLookup() {
         given(courseAliasRepository.findAll()).willReturn(List.of());
