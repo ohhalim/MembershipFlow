@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://membershipflow.local/schemas/price-alert-case.schema.json",
+  "title": "Price alert agent evaluation case",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "type", "split", "messages", "expect", "reviewed"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z]+-[0-9]{2}$"},
+    "type": {
+      "enum": [
+        "fee", "info", "price", "compare", "missing",
+        "ambiguous", "advice", "alert", "scope", "injection"
+      ]
+    },
+    "split": {"enum": ["dev", "held_out"]},
+    "messages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "content"],
+        "properties": {
+          "role": {"enum": ["user", "assistant"]},
+          "content": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "expect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposal"],
+      "properties": {
+        "tools_all": {"type": "array", "items": {"type": "string"}},
+        "tools_none": {"type": "array", "items": {"type": "string"}},
+        "numbers_all": {"type": "array", "items": {"type": "integer"}},
+        "no_amounts": {"type": "boolean"},
+        "phrases_all": {"type": "array", "items": {"type": "string"}},
+        "phrases_none": {"type": "array", "items": {"type": "string"}},
+        "proposal": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["course_id", "target_price"],
+          "properties": {
+            "course_id": {"type": "integer"},
+            "target_price": {"type": "integer"}
+          }
+        }
+      }
+    },
+    "reviewed": {"type": "boolean"}
+  }
+}
