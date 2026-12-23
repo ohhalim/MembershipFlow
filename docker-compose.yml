@@ -1,3 +1,9 @@
+x-logging: &container-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   nginx:
     image: nginx:alpine
@@ -15,6 +21,7 @@ services:
       backend:
         condition: service_healthy
     restart: unless-stopped
+    logging: *container-logging
 
   frontend:
     image: ghcr.io/ohhalim/membershipflow-front:latest
@@ -26,6 +33,7 @@ services:
       backend:
         condition: service_healthy
     restart: unless-stopped
+    logging: *container-logging
 
   backend:
     image: ghcr.io/ohhalim/membershipflow-backend:latest
@@ -72,6 +80,7 @@ services:
       mysql:
         condition: service_healthy
     restart: unless-stopped
+    logging: *container-logging
 
   ai-agent:
     image: ghcr.io/ohhalim/membershipflow-ai-agent:latest
@@ -92,6 +101,7 @@ services:
       backend:
         condition: service_healthy
     restart: unless-stopped
+    logging: *container-logging
 
   mysql:
     image: mysql:8.0
