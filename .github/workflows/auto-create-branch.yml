@@ -11,6 +11,7 @@ permissions:
 jobs:
   assign-author:
     name: 작성자 자동 할당
+    if: contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association)
     runs-on: ubuntu-latest
     steps:
       - name: Assign author to issue
