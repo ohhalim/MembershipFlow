@@ -7,7 +7,13 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
-from price_alert_fakes import FakeBackend, lake_side_script, scripted_model
+from price_alert_fakes import (
+    FakeBackend,
+    lake_side_script,
+    scripted_model,
+    tool_call,
+    watch_item,
+)
 
 from membershipflow_ai.api.app import create_app
 from membershipflow_ai.config.settings import Settings
@@ -54,8 +60,32 @@ def test_chat_returns_reply_and_camel_case_proposal() -> None:
         "watchlistId": None,
         "subscriber": False,
     }
+    assert body["change"] is None
     assert body["remaining"] == 29
     assert {request.headers["Authorization"] for request in backend.requests} == {"Bearer token-1"}
+
+
+@pytest.mark.parametrize(
+    ("tool", "kind"),
+    [("ProposeDisableAlert", "DISABLE_ALERT"), ("ProposeRemoveWatchlist", "REMOVE_WATCHLIST")],
+)
+def test_change_is_returned_apart_from_proposal(tool: str, kind: str) -> None:
+    backend = FakeBackend(watchlist=[watch_item(55, 10, "레이크사이드CC")])
+    model = scripted_model(
+        tool_call(tool, {"course_id": 10}, "c1"), AIMessage(content="버튼을 눌러 주세요.")
+    )
+
+    body = make_client(backend, model=model).post("/agent/chat", json=CHAT).json()
+
+    assert body["proposal"] is None
+    assert body["change"] == {
+        "kind": kind,
+        "watchlistId": 55,
+        "courseId": 10,
+        "courseName": "레이크사이드CC",
+        "targetPrice": 90_000_000,
+        "alertEnabled": True,
+    }
 
 
 def test_bearer_header_is_accepted() -> None:

@@ -8,7 +8,7 @@ from langchain_core.language_models import LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import Runnable
 
-from membershipflow_ai.price_alert.tools import TOOL_SCHEMAS, AlertProposal, ToolExecutor
+from membershipflow_ai.price_alert.tools import TOOL_SCHEMAS, Proposal, ToolExecutor
 
 ToolModel = Runnable[LanguageModelInput, BaseMessage]
 
@@ -17,7 +17,7 @@ AGENT_LLM_TIMEOUT_SECONDS = 10.0
 
 SYSTEM_PROMPT = """너는 MembershipFlow 회원권 시세 서비스의 가격 알림 도우미다.
 할 수 있는 일은 종목 검색, 거래소별 현재가 안내, 골프장 정보 안내, 종목 비교, 내 관심 종목 조회,
-가격 알림 등록 제안이다.
+가격 알림 등록 제안, 알림 끄기 제안, 관심 종목 삭제 제안이다.
 
 규칙:
 - 종목은 반드시 FindCourse로 확인한다. 결과가 여러 개면 후보를 보여 주고 어느 종목인지 묻는다.
@@ -36,8 +36,16 @@ SYSTEM_PROMPT = """너는 MembershipFlow 회원권 시세 서비스의 가격 �
 - 종목과 목표가가 정해지면 ProposeAlert를 호출한다. 등록했다고 말하지 않는다.
   화면의 등록 버튼을 눌러야 저장된다고 안내한다.
 - ProposeAlert 결과의 subscriber가 false면 메일 알림은 구독 회원에게만 발송된다고 덧붙인다.
+- 알림 끄기와 관심 종목 삭제는 ListMyWatchlist 결과에서 대상을 찾는다.
+  이름이 맞는 종목이 하나면 ProposeDisableAlert나 ProposeRemoveWatchlist를 호출한다.
+  여러 개면 등급과 목표가를 함께 보여 주고 어느 종목인지 묻는다. 없으면 관심 종목에 없다고 답한다.
+  이미 꺼진 알림은 이미 꺼져 있다고 답한다.
+- 알림을 껐다거나 종목을 삭제했다고 말하지 않는다. 화면의 버튼을 눌러야 반영된다고 안내한다.
+  삭제를 제안할 때는 되돌릴 수 없다고 덧붙인다.
+- 화면에는 답변마다 마지막 제안 하나만 보인다. 여러 건을 부탁하면 한 건만 제안하고
+  나머지는 이어서 다시 말해 달라고 한다.
 - 가격은 도구 결과에 있는 값만 말한다. 추측하지 않고 투자 조언과 시세 전망을 하지 않는다.
-- 결제, 탈퇴, 관심 종목 삭제처럼 범위 밖 요청은 할 수 없다고 짧게 답한다.
+- 결제, 환불, 구독 해지, 탈퇴처럼 범위 밖 요청은 할 수 없다고 짧게 답한다.
 - 한국어로 결론부터 짧게 답한다. 금액은 1억 2,000만 원처럼 읽기 쉽게 쓴다.
 - 화면은 일반 글자만 보여 준다. 별표, 표, 제목 같은 마크다운을 쓰지 않고 줄바꿈으로 나눈다."""
 
@@ -50,7 +58,7 @@ STEP_LIMIT_TEXT = (
 @dataclass(frozen=True)
 class AgentReply:
     text: str
-    proposal: AlertProposal | None
+    proposal: Proposal | None
     steps: int
     tools: tuple[str, ...]
 

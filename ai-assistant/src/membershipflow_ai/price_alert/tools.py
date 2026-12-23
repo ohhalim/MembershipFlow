@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import BaseModel, Field, ValidationError
@@ -20,6 +21,8 @@ MAX_GRADE_CHARS = 30
 MAX_GREEN_FEES = 10
 COURSE_INFO_NOTICE = "등록된 소개 자료 기준이며 현재와 다를 수 있습니다"
 COURSE_INFO_MISSING = "등록된 요금과 소개 정보가 없습니다"
+NOT_WATCHED = "내 관심 종목에 없는 종목입니다"
+ALERT_ALREADY_OFF = "이미 알림이 꺼져 있습니다"
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
 MONEY_SENTENCE = re.compile(
     r"시세|현재가|거래가|분양가|\d\s*(?:억|천만|백만|만)\s*원?|\d,\d{3}\s*원"
@@ -58,12 +61,26 @@ class ProposeAlert(BaseModel):
     target_price: int = Field(description="원 단위 목표가. 시세가 이 값 이하가 되면 알림을 보낸다")
 
 
+class ProposeDisableAlert(BaseModel):
+    """관심 종목의 알림 끄기를 제안한다. 종목과 목표가는 남고 버튼을 눌러야 꺼진다."""
+
+    course_id: int = Field(description="ListMyWatchlist 결과의 courseId")
+
+
+class ProposeRemoveWatchlist(BaseModel):
+    """관심 종목 삭제를 제안한다. 목표가와 알림도 사라지고 버튼을 눌러야 삭제된다."""
+
+    course_id: int = Field(description="ListMyWatchlist 결과의 courseId")
+
+
 TOOL_SCHEMAS: tuple[type[BaseModel], ...] = (
     FindCourse,
     GetLatestPrices,
     GetCourseInfo,
     ListMyWatchlist,
     ProposeAlert,
+    ProposeDisableAlert,
+    ProposeRemoveWatchlist,
 )
 
 
@@ -95,6 +112,22 @@ class AlertProposal:
     subscriber: bool
 
 
+ChangeKind = Literal["DISABLE_ALERT", "REMOVE_WATCHLIST"]
+
+
+@dataclass(frozen=True)
+class WatchlistChange:
+    kind: ChangeKind
+    watchlist_id: int
+    course_id: int
+    course_name: str
+    target_price: int | None
+    alert_enabled: bool
+
+
+Proposal = AlertProposal | WatchlistChange
+
+
 class ToolExecutor:
     def __init__(self, backend: BackendClient) -> None:
         self._backend = backend
@@ -104,21 +137,27 @@ class ToolExecutor:
             tool_name(GetCourseInfo): self._course_info,
             tool_name(ListMyWatchlist): self._watchlist,
             tool_name(ProposeAlert): self._propose_alert,
+            tool_name(ProposeDisableAlert): self._propose_disable_alert,
+            tool_name(ProposeRemoveWatchlist): self._propose_remove_watchlist,
         }
-        self.proposal: AlertProposal | None = None
+        self.proposal: Proposal | None = None
 
     async def run(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         handler = self._handlers.get(name)
         if handler is None:
             return {"error": f"알 수 없는 도구입니다: {name}"}
+        previous = self.proposal
         try:
-            return await handler(args)
+            result = await handler(args)
         except ValidationError:
             return {"error": "도구 인자가 올바르지 않습니다"}
         except BackendNotFound:
             return {"error": "해당 종목을 찾을 수 없습니다"}
         except BackendUnavailable:
             return {"error": "시세 서버 조회에 실패했습니다. 잠시 뒤 다시 시도해 달라고 안내한다"}
+        if previous is not None and self.proposal is not previous:
+            result["replacedProposal"] = previous.course_name
+        return result
 
     async def _find_course(self, args: dict[str, Any]) -> dict[str, Any]:
         query = FindCourse.model_validate(args).query
@@ -187,6 +226,7 @@ class ToolExecutor:
     async def _watchlist(self, args: dict[str, Any]) -> dict[str, Any]:
         ListMyWatchlist.model_validate(args)
         items = await self._backend.watchlist()
+        names = Counter(item.get("courseName") for item in items)
         return {
             "watchlist": [
                 {
@@ -195,10 +235,22 @@ class ToolExecutor:
                     "targetPrice": item.get("targetPrice"),
                     "alertEnabled": item.get("alertYn"),
                     "latestPrice": item.get("latestPrice"),
+                    **(
+                        {"membershipType": await self._membership_type(item)}
+                        if names[item.get("courseName")] > 1
+                        else {}
+                    ),
                 }
                 for item in items
             ]
         }
+
+    async def _membership_type(self, item: dict[str, Any]) -> Any:
+        try:
+            course = await self._backend.course(int(item["courseId"]))
+        except (BackendNotFound, BackendUnavailable):
+            return None
+        return course.get("membershipType")
 
     async def _propose_alert(self, args: dict[str, Any]) -> dict[str, Any]:
         request = ProposeAlert.model_validate(args)
@@ -230,4 +282,45 @@ class ToolExecutor:
             and current_price <= request.target_price,
             "alreadyWatching": existing is not None,
             "subscriber": subscriber,
+        }
+
+    async def _propose_disable_alert(self, args: dict[str, Any]) -> dict[str, Any]:
+        item = await self._watched(ProposeDisableAlert.model_validate(args).course_id)
+        if item is None:
+            return {"error": NOT_WATCHED}
+        if not item.get("alertYn"):
+            return {
+                "proposed": False,
+                "courseName": item.get("courseName"),
+                "reason": ALERT_ALREADY_OFF,
+            }
+        return self._propose_change("DISABLE_ALERT", item)
+
+    async def _propose_remove_watchlist(self, args: dict[str, Any]) -> dict[str, Any]:
+        item = await self._watched(ProposeRemoveWatchlist.model_validate(args).course_id)
+        if item is None:
+            return {"error": NOT_WATCHED}
+        return self._propose_change("REMOVE_WATCHLIST", item)
+
+    async def _watched(self, course_id: int) -> dict[str, Any] | None:
+        items = await self._backend.watchlist()
+        return next((item for item in items if item.get("courseId") == course_id), None)
+
+    def _propose_change(self, kind: ChangeKind, item: dict[str, Any]) -> dict[str, Any]:
+        target = item.get("targetPrice")
+        change = WatchlistChange(
+            kind=kind,
+            watchlist_id=int(item["id"]),
+            course_id=int(item["courseId"]),
+            course_name=str(item.get("courseName") or ""),
+            target_price=int(target) if isinstance(target, int) else None,
+            alert_enabled=bool(item.get("alertYn")),
+        )
+        self.proposal = change
+        return {
+            "proposed": True,
+            "applied": False,
+            "courseName": change.course_name,
+            "targetPrice": change.target_price,
+            "alertEnabled": change.alert_enabled,
         }
