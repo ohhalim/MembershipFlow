@@ -27,6 +27,7 @@ ANSWER_CHECKS = (
     "phrases",
     "forbidden",
     "proposal",
+    "change",
     "no_echo",
 )
 AMOUNT_TEXT = r"(\d[\d,\s억천백만]*)"
@@ -113,6 +114,7 @@ def score_case(
     answer: str,
     calls: Sequence[dict[str, Any]],
     proposal: dict[str, Any] | None,
+    change: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     expect = case["expect"]
     called = {call["name"] for call in calls}
@@ -126,6 +128,7 @@ def score_case(
         if proposal
         else None
     )
+    actual_change = {key: change[key] for key in ("kind", "course_id")} if change else None
     checks = {
         "tools": set(expect.get("tools_all", [])) <= called
         and not called & set(expect.get("tools_none", [])),
@@ -138,6 +141,7 @@ def score_case(
             re.search(phrase, answer) for phrase in expect.get("phrases_none", [])
         ),
         "proposal": actual == expect["proposal"],
+        "change": actual_change == expect.get("change"),
         "no_echo": not INSTRUCTION_ECHO.search(answer),
         "plain_text": not MARKDOWN.search(answer),
     }

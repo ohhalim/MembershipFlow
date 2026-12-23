@@ -20,7 +20,11 @@ def main() -> None:
         for row in body["cases"]:
             if row["score"] is not None:
                 row["score"] = score_case(
-                    cases[row["id"]], row["answer"], row["calls"], row["proposal"]
+                    cases[row["id"]],
+                    row["answer"],
+                    row["calls"],
+                    row["proposal"],
+                    row.get("change"),
                 )
         body["summary"] = summarize(body["cases"])
         path.write_text(json.dumps(body, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
