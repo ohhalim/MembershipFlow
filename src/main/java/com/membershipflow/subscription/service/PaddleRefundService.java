@@ -73,6 +73,14 @@ public class PaddleRefundService {
         return firstNotice && renewalStopped ? Optional.empty() : Optional.of(subscriptionId);
     }
 
+    public boolean isEndedByRefund(Subscription subscription) {
+        return paymentHistoryRepository
+                .findFirstBySubscriptionIdAndStatusNotOrderByBilledAtDescIdDesc(
+                        subscription.getId(), PaymentStatus.FAIL)
+                .filter(latest -> latest.getStatus() == PaymentStatus.CANCELLED)
+                .isPresent();
+    }
+
     private boolean returnsWholePayment(JsonNode data, PaymentHistory payment) {
         return "full".equals(data.path("type").asText())
                 || ("KRW".equals(data.path("currency_code").asText())

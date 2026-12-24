@@ -20,7 +20,7 @@ from membershipflow_ai.price_alert.backend import (
     BackendUnavailable,
 )
 from membershipflow_ai.price_alert.rate_limit import DailyLimiter, now_kst
-from membershipflow_ai.price_alert.tools import AlertProposal
+from membershipflow_ai.price_alert.tools import AlertProposal, ChangeKind, WatchlistChange
 from membershipflow_ai.price_alert.usage import (
     TimedToolExecutor,
     configure_usage_log,
@@ -56,6 +56,7 @@ class ProposalBody(BaseModel):
     current_price: int | None
     watchlist_id: int | None
     subscriber: bool
+    membership_type: str | None
 
     @classmethod
     def of(cls, proposal: AlertProposal) -> ProposalBody:
@@ -66,12 +67,38 @@ class ProposalBody(BaseModel):
             current_price=proposal.current_price,
             watchlist_id=proposal.watchlist_id,
             subscriber=proposal.subscriber,
+            membership_type=proposal.membership_type,
+        )
+
+
+class ChangeBody(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    kind: ChangeKind
+    watchlist_id: int
+    course_id: int
+    course_name: str
+    target_price: int | None
+    alert_enabled: bool
+    membership_type: str | None
+
+    @classmethod
+    def of(cls, change: WatchlistChange) -> ChangeBody:
+        return cls(
+            kind=change.kind,
+            watchlist_id=change.watchlist_id,
+            course_id=change.course_id,
+            course_name=change.course_name,
+            target_price=change.target_price,
+            alert_enabled=change.alert_enabled,
+            membership_type=change.membership_type,
         )
 
 
 class ChatResponse(BaseModel):
     reply: str
     proposal: ProposalBody | None
+    change: ChangeBody | None
     remaining: int
 
 
@@ -165,7 +192,12 @@ def create_app(
         )
         return ChatResponse(
             reply=reply.text,
-            proposal=ProposalBody.of(reply.proposal) if reply.proposal else None,
+            proposal=ProposalBody.of(reply.proposal)
+            if isinstance(reply.proposal, AlertProposal)
+            else None,
+            change=ChangeBody.of(reply.proposal)
+            if isinstance(reply.proposal, WatchlistChange)
+            else None,
             remaining=limiter.remaining(member.id),
         )
 

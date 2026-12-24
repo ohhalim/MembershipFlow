@@ -39,6 +39,8 @@ def test_tool_names_match_dispatch_names() -> None:
         "GetCourseInfo",
         "ListMyWatchlist",
         "ProposeAlert",
+        "ProposeDisableAlert",
+        "ProposeRemoveWatchlist",
     ]
 
 
