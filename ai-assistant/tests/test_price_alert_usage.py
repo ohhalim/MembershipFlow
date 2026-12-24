@@ -25,7 +25,13 @@ from langchain_core.callbacks import AsyncCallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from price_alert_fakes import FakeBackend, lake_side_script, scripted_model, tool_call
+from price_alert_fakes import (
+    FakeBackend,
+    lake_side_script,
+    scripted_model,
+    tool_call,
+    watch_item,
+)
 
 from membershipflow_ai.api.app import create_app
 from membershipflow_ai.config.settings import Settings
@@ -145,6 +151,20 @@ def test_gemini_answer_is_logged_with_tokens_model_and_tool_times(
     assert record["proposal"] is True
     assert 0 < record["llm_ms"] <= record["total_ms"]
     assert record["tool_ms"] <= record["total_ms"]
+
+
+@pytest.mark.parametrize("tool", ["ProposeDisableAlert", "ProposeRemoveWatchlist"])
+def test_change_card_is_logged_as_proposal(log_file: Path, tool: str) -> None:
+    model = scripted_model(
+        tool_call(tool, {"course_id": 10}, "c1"), AIMessage(content="버튼을 눌러 주세요.")
+    )
+    backend = FakeBackend(watchlist=[watch_item(55, 10, "레이크사이드CC")])
+
+    response, record = chat(log_file, model, backend=backend)
+
+    assert response.json()["change"]["watchlistId"] == 55
+    assert record["proposal"] is True
+    assert [call["name"] for call in record["tools"]] == [tool]
 
 
 def test_quota_failure_answered_by_fallback_is_visible(

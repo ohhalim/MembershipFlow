@@ -25,9 +25,11 @@ def load_fixture(path: Path = FIXTURE_PATH) -> dict[str, Any]:
 
 
 class RecordedBackend:
-    def __init__(self, fixture: dict[str, Any]) -> None:
+    def __init__(
+        self, fixture: dict[str, Any], watchlist: list[dict[str, Any]] | None = None
+    ) -> None:
         self._courses = {course["id"]: course for course in fixture["courses"]}
-        self._watchlist = fixture["watchlist"]
+        self._watchlist = fixture["watchlist"] if watchlist is None else watchlist
         self._subscriber = fixture["subscriber"]
         self.unrecorded: list[str] = []
 
