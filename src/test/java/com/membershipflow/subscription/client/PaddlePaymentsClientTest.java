@@ -23,6 +23,8 @@ import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpMethod;
@@ -308,6 +310,46 @@ class PaddlePaymentsClientTest {
 
         client.ensureSubscriptionCanceled("sub_test");
 
+        server.verify();
+    }
+
+    @Test
+    void ensureRenewalStopped_requestsCancellationAtNextBillingPeriod() {
+        server.expect(requestTo("https://sandbox-api.paddle.com/subscriptions/sub_test/cancel"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {"effective_from":"next_billing_period"}
+                        """, JsonCompareMode.STRICT))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        client.ensureRenewalStopped("sub_test");
+
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"subscription_is_canceled_action_invalid", "subscription_locked_pending_changes"})
+    void ensureRenewalStopped_acceptsSubscriptionThatWillNotRenew(String code) {
+        server.expect(requestTo("https://sandbox-api.paddle.com/subscriptions/sub_test/cancel"))
+                .andRespond(withBadRequest().contentType(MediaType.APPLICATION_JSON).body("""
+                        {"error":{"type":"request_error","code":"%s"}}
+                        """.formatted(code)));
+
+        client.ensureRenewalStopped("sub_test");
+
+        server.verify();
+    }
+
+    @Test
+    void ensureRenewalStopped_reportsLockedRenewal() {
+        server.expect(requestTo("https://sandbox-api.paddle.com/subscriptions/sub_test/cancel"))
+                .andRespond(withBadRequest().contentType(MediaType.APPLICATION_JSON).body("""
+                        {"error":{"type":"request_error","code":"subscription_locked_renewal"}}
+                        """));
+
+        assertThatThrownBy(() -> client.ensureRenewalStopped("sub_test"))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(
+                        exception.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_STATUS_CHECK_FAILED));
         server.verify();
     }
 

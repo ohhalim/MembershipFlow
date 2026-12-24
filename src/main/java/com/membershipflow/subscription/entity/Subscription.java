@@ -194,6 +194,13 @@ public class Subscription {
         this.updatedAt = LocalDateTime.now();
     }
 
+    public void keepPaidPeriod(LocalDateTime paidUntil, LocalDateTime paidAt) {
+        if (status != SubscriptionStatus.CANCELLED) cancel();
+        if (paidUntil.isAfter(nextBillingAt)) this.nextBillingAt = paidUntil;
+        if (!isStaleExternalEvent(paidAt)) this.externalUpdatedAt = paidAt;
+        this.updatedAt = LocalDateTime.now();
+    }
+
     private boolean isStaleExternalEvent(LocalDateTime occurredAt) {
         return externalUpdatedAt != null && occurredAt.isBefore(externalUpdatedAt);
     }
