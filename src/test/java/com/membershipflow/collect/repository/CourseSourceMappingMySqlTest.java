@@ -111,6 +111,60 @@ class CourseSourceMappingMySqlTest {
 
     @Test
     @Transactional
+    @DisplayName("합친 종목의 옛 표기로 들어온 시세는 남긴 코스에 저장하고 새 코스를 만들지 않는다")
+    void collectsOldNamesOfMergedCoursesIntoKeptCourses() {
+        List<MergedCourse> merged = List.of(
+                new MergedCourse("포천아도니스(일반-18000)", MembershipType.REGULAR, "포천아도니스(18000)",
+                        MembershipType.REGULAR, List.of("포천아도니스(18000)", "포천아도니스-일반(분1.8억)")),
+                new MergedCourse("여주주식(有)", MembershipType.REGULAR, "여주주식",
+                        MembershipType.REGULAR, List.of("여주 주식", "YJC GC(구,여주CC)-주식")),
+                new MergedCourse("아난티중앙가족(舊.에머슨)", MembershipType.FAMILY, "아난티중앙가족(舊에머슨)",
+                        MembershipType.FAMILY,
+                        List.of("아난티중앙-가족(舊에머슨)", "아난티중앙-가족분담금(구, 진천에머슨)")),
+                new MergedCourse("아난티중앙개인(舊.에머슨)", MembershipType.INDIVIDUAL, "아난티중앙개인(舊에머슨)",
+                        MembershipType.INDIVIDUAL,
+                        List.of("아난티중앙-개인(舊에머슨)", "아난티중앙-개인분담금(구, 진천에머슨)")),
+                new MergedCourse("프리스틴주중가족(6500)", MembershipType.WEEKDAY, "프리스틴밸리주중가족(6500)",
+                        MembershipType.WEEKDAY, List.of("프리스틴밸리 주중가족(6500)", "프리스틴밸리-주중가족")),
+                new MergedCourse("샌드파인(12000)", MembershipType.REGULAR, "샌드파인12000",
+                        MembershipType.REGULAR, List.of("샌드파인12000")),
+                new MergedCourse("수원주식(有)", MembershipType.REGULAR, "수원주식",
+                        MembershipType.REGULAR, List.of("수원주식")),
+                new MergedCourse("오펠(14000)", MembershipType.REGULAR, "오펠(14,000)",
+                        MembershipType.REGULAR, List.of("오펠(14,000)")),
+                new MergedCourse("청평마이다스(14000)", MembershipType.REGULAR, "청평마이다스(14,000)",
+                        MembershipType.REGULAR, List.of("청평마이다스(14,000)")),
+                new MergedCourse("포라이즌(舊.승주)", MembershipType.REGULAR, "포라이즌(舊승주)",
+                        MembershipType.REGULAR, List.of("포라이즌(舊승주)")),
+                new MergedCourse("김포", MembershipType.REGULAR, "김포시사이드",
+                        MembershipType.REGULAR, List.of("김포시사이드")),
+                new MergedCourse("김포", MembershipType.FEMALE, "김포시사이드",
+                        MembershipType.FEMALE, List.of("김포시사이드 여자")),
+                new MergedCourse("캐슬렉스서울", MembershipType.REGULAR, "캐슬렉스",
+                        MembershipType.REGULAR, List.of("캐슬렉스 일반")),
+                new MergedCourse("캐슬렉스서울개인분담금", MembershipType.INDIVIDUAL, "캐슬렉스개인분담금",
+                        MembershipType.INDIVIDUAL, List.of("캐슬렉스 개인분담금")));
+
+        for (MergedCourse course : merged) {
+            MembershipCourse kept = saveCourse(course.keptName(), course.keptType(), true);
+            saveCourse(course.oldName(), course.oldType(), false);
+            long courseCount = courseRepository.count();
+
+            for (String rawName : course.rawNames()) {
+                long historyCount = priceHistoryRepository.count();
+                collect("에이스회원권", price(rawName, 100_000_000L, "에이스회원권"));
+
+                assertThat(priceHistoryRepository.count()).as(rawName).isEqualTo(historyCount + 1);
+                assertThat(priceHistoryRepository.findAll()).as(rawName)
+                        .extracting(history -> history.getCourse().getId())
+                        .endsWith(kept.getId());
+            }
+            assertThat(courseRepository.count()).as(course.keptName()).isEqualTo(courseCount);
+        }
+    }
+
+    @Test
+    @Transactional
     @DisplayName("링크 코드와 이름으로 같은 코스에 연결된 두 행은 최저가 한 건만 저장한다")
     void keepsLowestPriceWhenKeyAndNameMatchSameCourse() {
         MembershipCourse course = saveCourse("중복행확인", MembershipType.REGULAR, true);
@@ -179,4 +233,7 @@ class CourseSourceMappingMySqlTest {
                 .sourceKey(key)
                 .build()));
     }
+
+    private record MergedCourse(String keptName, MembershipType keptType,
+                                String oldName, MembershipType oldType, List<String> rawNames) {}
 }
