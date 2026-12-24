@@ -20,12 +20,12 @@ class RegionFillMigrationMySqlTest {
             .withDatabaseName("membershipflow");
 
     @Test
-    @DisplayName("V32는 근거가 있는 이름의 빈 지역만 채우고 값이 있거나 비활성인 종목은 바꾸지 않는다")
+    @DisplayName("V33은 근거가 있는 이름의 빈 지역만 채우고 값이 있거나 비활성인 종목은 바꾸지 않는다")
     void v32_fillsOnlyKnownEmptyRegions() {
         DriverManagerDataSource dataSource = new DriverManagerDataSource(
                 MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
-        Flyway.configure().dataSource(dataSource).target("31").load().migrate();
+        Flyway.configure().dataSource(dataSource).target("32").load().migrate();
         jdbc.update("DELETE FROM membership_course");
         Map<String, String> filled = Map.ofEntries(
                 Map.entry("수원주식(有)", "경기"),
@@ -48,7 +48,7 @@ class RegionFillMigrationMySqlTest {
         insertCourse(jdbc, "에이원(11000)", "REGULAR", null, true);
         insertCourse(jdbc, "상떼힐익산", "REGULAR", null, true);
 
-        Flyway.configure().dataSource(dataSource).target("32").load().migrate();
+        Flyway.configure().dataSource(dataSource).target("33").load().migrate();
 
         filled.forEach((name, region) ->
                 assertThat(regionOf(jdbc, name, "REGULAR")).as(name).isEqualTo(region));

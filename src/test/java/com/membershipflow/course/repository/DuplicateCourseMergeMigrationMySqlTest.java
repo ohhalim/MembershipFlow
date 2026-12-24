@@ -30,17 +30,17 @@ class DuplicateCourseMergeMigrationMySqlTest {
     private JdbcTemplate jdbc;
 
     @BeforeEach
-    void migrateToV32() {
+    void migrateToV33() {
         dataSource = new DriverManagerDataSource(
                 MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
         jdbc = new JdbcTemplate(dataSource);
         Flyway.configure().dataSource(dataSource).cleanDisabled(false).load().clean();
-        migrateTo("32");
+        migrateTo("33");
         jdbc.update("DELETE FROM membership_course");
     }
 
     @Test
-    @DisplayName("V33은 시세, 링크 코드, 소개 자료를 남길 종목으로 옮기고 중복 종목은 비활성화만 한다")
+    @DisplayName("V34는 시세, 링크 코드, 소개 자료를 남길 종목으로 옮기고 중복 종목은 비활성화만 한다")
     void v33_movesDataAndDeactivatesDuplicate() {
         long duplicate = insertCourse(DUPLICATE, "REGULAR", true, 345_000_000L, "에이스회원권", OLD_TIME);
         long kept = insertCourse(KEPT, "REGULAR", true, 368_000_000L, "동아골프", NEW_TIME);
@@ -51,7 +51,7 @@ class DuplicateCourseMergeMigrationMySqlTest {
         insertMapping(kept, "동아골프", "10069:1051");
         insertInfo(duplicate, "경기도 용인시");
 
-        migrateTo("33");
+        migrateTo("34");
 
         assertThat(jdbc.queryForList("SELECT course_id FROM price_history", Long.class))
                 .hasSize(3).containsOnly(kept);
@@ -66,19 +66,19 @@ class DuplicateCourseMergeMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("V33은 중복 종목의 수집 시각이 더 늦으면 남길 종목의 최신가를 갱신한다")
+    @DisplayName("V34는 중복 종목의 수집 시각이 더 늦으면 남길 종목의 최신가를 갱신한다")
     void v33_copiesNewerLatestPrice() {
         insertCourse(DUPLICATE, "REGULAR", true, 345_000_000L, "에이스회원권", NEW_TIME);
         long kept = insertCourse(KEPT, "REGULAR", true, 368_000_000L, "동아골프", OLD_TIME);
 
-        migrateTo("33");
+        migrateTo("34");
 
         assertThat(latestOf(kept)).isEqualTo(Map.of(
                 "latest_price", 345_000_000L, "latest_price_source", "에이스회원권", "at", NEW_TIME));
     }
 
     @Test
-    @DisplayName("V33은 두 종목을 모두 등록한 회원의 켜진 알림 중 높은 목표가를 남기고 알림 기록을 옮긴다")
+    @DisplayName("V34는 두 종목을 모두 등록한 회원의 켜진 알림 중 높은 목표가를 남기고 알림 기록을 옮긴다")
     void v33_mergesWatchlistsOfSameMember() {
         long duplicate = insertCourse(DUPLICATE, "REGULAR", true, null, null, null);
         long kept = insertCourse(KEPT, "REGULAR", true, null, null, null);
@@ -99,7 +99,7 @@ class DuplicateCourseMergeMigrationMySqlTest {
         jdbc.update("INSERT INTO alert_log (watchlist_id, triggered_price, source_id) "
                 + "SELECT ?, 335, MIN(id) FROM crawl_source", moved);
 
-        migrateTo("33");
+        migrateTo("34");
 
         assertThat(jdbc.queryForList("SELECT DISTINCT course_id FROM watchlist", Long.class))
                 .containsExactly(kept);
@@ -114,7 +114,7 @@ class DuplicateCourseMergeMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("V33은 같은 거래소의 링크 코드와 소개 자료가 양쪽에 있으면 남길 종목의 값을 유지한다")
+    @DisplayName("V34는 같은 거래소의 링크 코드와 소개 자료가 양쪽에 있으면 남길 종목의 값을 유지한다")
     void v33_keepsExistingValuesOnConflict() {
         long duplicate = insertCourse(DUPLICATE, "REGULAR", true, null, null, null);
         long kept = insertCourse(KEPT, "REGULAR", true, null, null, null);
@@ -123,7 +123,7 @@ class DuplicateCourseMergeMigrationMySqlTest {
         insertInfo(duplicate, "중복 주소");
         insertInfo(kept, "남길 주소");
 
-        migrateTo("33");
+        migrateTo("34");
 
         assertThat(jdbc.queryForList("SELECT source_key FROM course_source_mapping WHERE course_id = ?",
                 String.class, kept)).containsExactly("e10:e10_p09");
@@ -135,7 +135,7 @@ class DuplicateCourseMergeMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("V33은 구분이 다르거나 남길 종목이 활성 상태로 없으면 아무것도 옮기지 않는다")
+    @DisplayName("V34는 구분이 다르거나 남길 종목이 활성 상태로 없으면 아무것도 옮기지 않는다")
     void v33_ignoresPairsThatDoNotMatch() {
         long otherType = insertCourse(DUPLICATE, "SHAREHOLDER", true, 1L, "동아골프", OLD_TIME);
         insertCourse(KEPT, "REGULAR", true, 2L, "동아골프", OLD_TIME);
@@ -148,19 +148,19 @@ class DuplicateCourseMergeMigrationMySqlTest {
         List<Map<String, Object>> courses = jdbc.queryForList("SELECT * FROM membership_course ORDER BY id");
         List<Map<String, Object>> prices = jdbc.queryForList("SELECT * FROM price_history ORDER BY id");
 
-        migrateTo("33");
+        migrateTo("34");
 
         assertThat(jdbc.queryForList("SELECT * FROM membership_course ORDER BY id")).isEqualTo(courses);
         assertThat(jdbc.queryForList("SELECT * FROM price_history ORDER BY id")).isEqualTo(prices);
     }
 
     @Test
-    @DisplayName("V33은 옛 표기 별칭을 남길 종목으로 바꾸고 이미 있는 별칭은 덮어쓰지 않는다")
+    @DisplayName("V34는 옛 표기 별칭을 남길 종목으로 바꾸고 이미 있는 별칭은 덮어쓰지 않는다")
     void v33_updatesAliasesWithoutOverwriting() {
         jdbc.update("INSERT INTO course_alias (alias_name, canonical_name) VALUES ('캐슬렉스', '직접등록')");
         jdbc.update("UPDATE course_alias SET canonical_name = '직접수정' WHERE alias_name = 'YJC GC(구,여주CC)-주식'");
 
-        migrateTo("33");
+        migrateTo("34");
 
         assertThat(aliasOf("캐슬렉스")).isEqualTo("직접등록/null");
         assertThat(aliasOf("YJC GC(구,여주CC)-주식")).isEqualTo("직접수정/REGULAR");
