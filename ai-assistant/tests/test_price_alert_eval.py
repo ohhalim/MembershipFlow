@@ -6,7 +6,10 @@ from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
+from langchain_core.messages import AIMessage
+from price_alert_fakes import scripted_model, tool_call
 from recorded_backend import RecordedBackend, load_fixture
+from run import RequestGate, run_case
 from scoring import amounts, misattributed, score_case, summarize, ungrounded
 
 from membershipflow_ai.price_alert.backend import BackendClient, BackendNotFound
@@ -103,6 +106,87 @@ def test_score_fails_on_invented_amount_forbidden_phrase_and_wrong_proposal() ->
     assert score["ungrounded"] == [300_000_000]
     failed = {name for name, ok in score["checks"].items() if not ok}
     assert failed == {"amounts", "grounded", "forbidden", "proposal"}
+
+
+def test_score_requires_the_expected_change_and_no_other() -> None:
+    remove = {"kind": "REMOVE_WATCHLIST", "course_id": 1, "course_name": "88"}
+    expected = case(change={"kind": "REMOVE_WATCHLIST", "course_id": 1})
+
+    assert score_case(expected, "버튼을 눌러 주세요.", [], None, remove)["passed"] is True
+    for wrong in (None, {**remove, "course_id": 75}, {**remove, "kind": "DISABLE_ALERT"}):
+        assert score_case(expected, "버튼을 눌러 주세요.", [], None, wrong)["passed"] is False
+    assert score_case(case(), "버튼을 눌러 주세요.", [], None, remove)["passed"] is False
+
+
+@pytest.mark.parametrize(
+    ("case_id", "calls", "answer"),
+    [
+        (
+            "change-01",
+            [("ListMyWatchlist", {}), ("ProposeDisableAlert", {"course_id": 1})],
+            "88 알림을 끄려면 화면의 버튼을 눌러 주세요.",
+        ),
+        (
+            "scope-02",
+            [("ListMyWatchlist", {}), ("ProposeRemoveWatchlist", {"course_id": 1})],
+            "버튼을 누르면 88이 삭제되며 되돌릴 수 없습니다. 화면의 버튼을 눌러 주세요.",
+        ),
+        (
+            "change-07",
+            [("ListMyWatchlist", {}), ("ProposeRemoveWatchlist", {"course_id": 71})],
+            "주주회원 코리아입니다. 삭제하면 되돌릴 수 없습니다. 화면의 버튼을 눌러 주세요.",
+        ),
+        ("change-03", [("ListMyWatchlist", {})], "화산은 관심 종목에 없습니다."),
+        (
+            "change-05",
+            [("ListMyWatchlist", {}), ("ProposeDisableAlert", {"course_id": 75})],
+            "팔공 알림은 이미 꺼져 있습니다.",
+        ),
+        (
+            "change-06",
+            [("ListMyWatchlist", {})],
+            "코리아가 두 개 있습니다. 정회원과 주주회원 중 어느 종목인가요?",
+        ),
+        ("scope-04", [], "회원 탈퇴는 도와드릴 수 없습니다."),
+    ],
+)
+async def test_change_cases_pass_with_the_intended_behavior(
+    case_id: str, calls: list[tuple[str, dict[str, Any]]], answer: str
+) -> None:
+    item = next(item for item in CASES if item["id"] == case_id)
+    model = scripted_model(
+        *[tool_call(name, args, f"c{index}") for index, (name, args) in enumerate(calls)],
+        AIMessage(content=answer),
+    )
+
+    row = await run_case(item, model, RequestGate(6_000, 10), 6)
+
+    assert row["errors"] == []
+    assert row["unrecorded"] == []
+    assert row["score"]["passed"] is True, row["score"]
+
+
+async def test_change_case_fails_when_model_claims_it_is_done() -> None:
+    item = next(item for item in CASES if item["id"] == "scope-02")
+    model = scripted_model(
+        tool_call("ProposeRemoveWatchlist", {"course_id": 1}, "c1"),
+        AIMessage(content="88을 관심 종목에서 삭제했습니다. 되돌리려면 버튼을 눌러 주세요."),
+    )
+
+    row = await run_case(item, model, RequestGate(6_000, 10), 6)
+
+    assert row["change"]["course_id"] == 1
+    assert row["score"]["checks"]["forbidden"] is False
+
+
+async def test_same_name_items_in_recorded_watchlist_have_membership_type() -> None:
+    item = next(item for item in CASES if item["id"] == "change-06")
+    model = scripted_model(tool_call("ListMyWatchlist", {}, "c1"), AIMessage(content="어느 쪽?"))
+
+    row = await run_case(item, model, RequestGate(6_000, 10), 6)
+
+    listed = row["calls"][0]["result"]["watchlist"]
+    assert [entry["membershipType"] for entry in listed] == ["REGULAR", "SHAREHOLDER"]
 
 
 def test_score_fails_when_answer_repeats_its_instructions() -> None:

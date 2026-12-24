@@ -44,6 +44,7 @@ class FakeBackend:
         watchlist: list[dict[str, Any]] | None = None,
         fail_paths: Iterable[str] = (),
         course_info: dict[str, Any] | None = None,
+        membership_types: dict[int, str] | None = None,
     ) -> None:
         self.token = token
         self.member_id = member_id
@@ -51,6 +52,7 @@ class FakeBackend:
         self.watchlist = watchlist or []
         self.fail_paths = set(fail_paths)
         self.course_info = course_info
+        self.membership_types = membership_types or {}
         self.requests: list[httpx.Request] = []
 
     def transport(self) -> httpx.MockTransport:
@@ -79,9 +81,26 @@ class FakeBackend:
             return httpx.Response(200, json={**COURSES[0], "holes": 18, "info": self.course_info})
         if path == "/api/v1/courses/10/prices/latest":
             return httpx.Response(200, json=LATEST)
+        course_id = path.removeprefix("/api/v1/courses/")
+        if course_id.isdigit() and int(course_id) in self.membership_types:
+            return httpx.Response(
+                200, json={"membershipType": self.membership_types[int(course_id)]}
+            )
         if path == "/api/v1/watchlist":
             return httpx.Response(200, json=self.watchlist)
         return httpx.Response(404, json={"code": "COURSE_NOT_FOUND"})
+
+
+def watch_item(item_id: int, course_id: int, name: str, **overrides: Any) -> dict[str, Any]:
+    return {
+        "id": item_id,
+        "courseId": course_id,
+        "courseName": name,
+        "targetPrice": 90_000_000,
+        "alertYn": True,
+        "latestPrice": 120_000_000,
+        **overrides,
+    }
 
 
 def tool_call(name: str, args: dict[str, Any], call_id: str) -> AIMessage:
