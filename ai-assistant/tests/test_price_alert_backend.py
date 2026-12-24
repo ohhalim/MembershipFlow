@@ -7,9 +7,11 @@ from price_alert_fakes import FakeBackend
 from membershipflow_ai.price_alert.backend import (
     BackendClient,
     BackendNotFound,
+    BackendRateLimited,
     BackendUnauthorized,
     BackendUnavailable,
 )
+from membershipflow_ai.price_alert.tools import ToolExecutor
 
 
 def client(backend: FakeBackend, token: str = "token-1") -> BackendClient:
@@ -64,3 +66,33 @@ async def test_search_reads_page_content() -> None:
 
     assert [course["id"] for course in courses] == [10]
     assert backend.requests[0].url.params["size"] == "5"
+
+
+async def test_client_without_token_sends_no_authorization_header() -> None:
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=[])
+
+    async with BackendClient(
+        "http://backend:8081", None, transport=httpx.MockTransport(respond)
+    ) as api:
+        assert await api.latest_prices(10) == []
+
+    assert "Authorization" not in requests[0].headers
+
+
+async def test_rate_limit_is_distinct_but_assistant_answer_is_unchanged() -> None:
+    def tool_transport(status: int) -> httpx.MockTransport:
+        return httpx.MockTransport(lambda _: httpx.Response(status))
+
+    async with BackendClient("http://backend:8081", "t", transport=tool_transport(429)) as api:
+        with pytest.raises(BackendRateLimited):
+            await api.latest_prices(10)
+        limited = await ToolExecutor(api).run("GetLatestPrices", {"course_id": 10})
+    async with BackendClient("http://backend:8081", "t", transport=tool_transport(500)) as api:
+        failed = await ToolExecutor(api).run("GetLatestPrices", {"course_id": 10})
+
+    assert "error" in limited
+    assert limited == failed

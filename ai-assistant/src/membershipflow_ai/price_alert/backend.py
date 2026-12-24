@@ -19,6 +19,10 @@ class BackendUnavailable(Exception):
     pass
 
 
+class BackendRateLimited(BackendUnavailable):
+    pass
+
+
 @dataclass(frozen=True)
 class Member:
     id: int
@@ -29,14 +33,15 @@ class BackendClient:
     def __init__(
         self,
         base_url: str,
-        access_token: str,
+        access_token: str | None,
         *,
         timeout: float = 5.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        headers = {} if access_token is None else {"Authorization": f"Bearer {access_token}"}
         self._client = httpx.AsyncClient(
             base_url=base_url.rstrip("/"),
-            headers={"Authorization": f"Bearer {access_token}"},
+            headers=headers,
             timeout=timeout,
             transport=transport,
         )
@@ -88,6 +93,8 @@ class BackendClient:
             raise BackendUnauthorized(path)
         if response.status_code == 404:
             raise BackendNotFound(path)
+        if response.status_code == 429:
+            raise BackendRateLimited(f"{path} status=429")
         if response.status_code >= 400:
             raise BackendUnavailable(f"{path} status={response.status_code}")
         if not response.content:
