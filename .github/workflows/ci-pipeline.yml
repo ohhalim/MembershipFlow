@@ -23,6 +23,9 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
         run: bash .github/scripts/validate-pr-flow.sh "$BASE_REF" "$HEAD_REF"
 
+      - name: 자동 브랜치 생성 스크립트 테스트
+        run: node --test .github/scripts/auto-create-branch-test.js
+
       - name: Backend health gate 테스트
         run: bash .github/scripts/wait-for-backend-health-test.sh
 
