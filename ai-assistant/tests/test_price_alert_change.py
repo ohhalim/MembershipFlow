@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from price_alert_fakes import FakeBackend, scripted_model, tool_call, watch_item
 
 from membershipflow_ai.price_alert.agent import SYSTEM_PROMPT, AgentReply, PriceAlertAgent
@@ -16,7 +17,9 @@ CHANGE_TOOLS = ("ProposeDisableAlert", "ProposeRemoveWatchlist")
 
 
 async def run_tools(
-    backend: FakeBackend, *calls: tuple[str, dict[str, Any]]
+    backend: FakeBackend,
+    *calls: tuple[str, dict[str, Any]],
+    history: Sequence[BaseMessage] = (HumanMessage("알림 꺼 줘"),),
 ) -> tuple[AgentReply, list[dict[str, Any]]]:
     results: list[dict[str, Any]] = []
 
@@ -32,7 +35,7 @@ async def run_tools(
     async with BackendClient(
         "http://backend:8081", backend.token, transport=backend.transport()
     ) as api:
-        reply = await PriceAlertAgent(model, 6).reply([HumanMessage("알림 꺼 줘")], Recorder(api))
+        reply = await PriceAlertAgent(model, 6).reply(history, Recorder(api))
     return reply, results
 
 
@@ -50,6 +53,7 @@ async def test_disable_alert_is_proposed_with_its_target_price() -> None:
         course_name="레이크사이드CC",
         target_price=90_000_000,
         alert_enabled=True,
+        membership_type="REGULAR",
     )
     assert results[1] == {
         "proposed": True,
@@ -72,6 +76,7 @@ async def test_remove_is_proposed_even_when_alert_is_off() -> None:
         course_name="팔공",
         target_price=None,
         alert_enabled=False,
+        membership_type=None,
     )
 
 
@@ -161,6 +166,66 @@ async def test_same_name_items_are_listed_with_membership_type() -> None:
         "-",
     ]
     assert [item["courseId"] for item in unknown[0]["watchlist"]] == [21, 22, 10]
+
+
+SAME_NAME = [
+    watch_item(1, 21, "뉴코리아", targetPrice=150_000_000),
+    watch_item(2, 22, "뉴코리아", targetPrice=350_000_000),
+]
+SAME_NAME_TYPES = {21: "REGULAR", 22: "SHAREHOLDER"}
+
+
+@pytest.mark.parametrize("tool", CHANGE_TOOLS)
+@pytest.mark.parametrize(
+    "history",
+    [
+        [HumanMessage("뉴코리아 알림 꺼 줘")],
+        [
+            HumanMessage("레이크사이드 시세 알려줘"),
+            AIMessage("레이크사이드 최저가는 9,500만 원입니다."),
+            HumanMessage("뉴코리아 알림 꺼 줘"),
+        ],
+    ],
+)
+async def test_same_name_is_asked_before_any_card(tool: str, history: list[BaseMessage]) -> None:
+    reply, results = await run_tools(
+        FakeBackend(watchlist=SAME_NAME, membership_types=SAME_NAME_TYPES),
+        (tool, {"course_id": 21}),
+        history=history,
+    )
+
+    assert reply.proposal is None
+    assert results[0]["proposed"] is False
+    assert results[0]["candidates"] == [
+        {"membershipType": "REGULAR", "targetPrice": 150_000_000},
+        {"membershipType": "SHAREHOLDER", "targetPrice": 350_000_000},
+    ]
+
+
+@pytest.mark.parametrize("tool", CHANGE_TOOLS)
+@pytest.mark.parametrize(
+    "history",
+    [
+        [HumanMessage("뉴코리아 주주회원 알림 꺼 줘")],
+        [
+            HumanMessage("뉴코리아 알림 꺼 줘"),
+            AIMessage("뉴코리아가 두 개 있습니다. 어느 종목인가요?"),
+            HumanMessage("3억 5천짜리"),
+        ],
+    ],
+)
+async def test_same_name_is_proposed_after_the_user_chose(
+    tool: str, history: list[BaseMessage]
+) -> None:
+    reply, _ = await run_tools(
+        FakeBackend(watchlist=SAME_NAME, membership_types=SAME_NAME_TYPES),
+        (tool, {"course_id": 22}),
+        history=history,
+    )
+
+    assert isinstance(reply.proposal, WatchlistChange)
+    assert reply.proposal.watchlist_id == 2
+    assert reply.proposal.membership_type == "SHAREHOLDER"
 
 
 def test_prompt_allows_removal_proposal_and_keeps_payment_out_of_scope() -> None:

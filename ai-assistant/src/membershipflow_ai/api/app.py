@@ -56,6 +56,7 @@ class ProposalBody(BaseModel):
     current_price: int | None
     watchlist_id: int | None
     subscriber: bool
+    membership_type: str | None
 
     @classmethod
     def of(cls, proposal: AlertProposal) -> ProposalBody:
@@ -66,6 +67,7 @@ class ProposalBody(BaseModel):
             current_price=proposal.current_price,
             watchlist_id=proposal.watchlist_id,
             subscriber=proposal.subscriber,
+            membership_type=proposal.membership_type,
         )
 
 
@@ -78,6 +80,7 @@ class ChangeBody(BaseModel):
     course_name: str
     target_price: int | None
     alert_enabled: bool
+    membership_type: str | None
 
     @classmethod
     def of(cls, change: WatchlistChange) -> ChangeBody:
@@ -88,6 +91,7 @@ class ChangeBody(BaseModel):
             course_name=change.course_name,
             target_price=change.target_price,
             alert_enabled=change.alert_enabled,
+            membership_type=change.membership_type,
         )
 
 

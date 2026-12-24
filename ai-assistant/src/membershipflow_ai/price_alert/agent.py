@@ -69,6 +69,7 @@ class PriceAlertAgent:
         self._max_steps = max_steps
 
     async def reply(self, history: Sequence[BaseMessage], executor: ToolExecutor) -> AgentReply:
+        executor.follow(history)
         messages: list[BaseMessage] = [SystemMessage(SYSTEM_PROMPT), *history]
         called: list[str] = []
         for step in range(1, self._max_steps + 1):

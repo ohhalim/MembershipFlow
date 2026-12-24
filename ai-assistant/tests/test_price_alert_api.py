@@ -59,6 +59,7 @@ def test_chat_returns_reply_and_camel_case_proposal() -> None:
         "currentPrice": 120_000_000,
         "watchlistId": None,
         "subscriber": False,
+        "membershipType": "REGULAR",
     }
     assert body["change"] is None
     assert body["remaining"] == 29
@@ -85,6 +86,7 @@ def test_change_is_returned_apart_from_proposal(tool: str, kind: str) -> None:
         "courseName": "레이크사이드CC",
         "targetPrice": 90_000_000,
         "alertEnabled": True,
+        "membershipType": "REGULAR",
     }
 
 
