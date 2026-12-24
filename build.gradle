@@ -56,3 +56,5 @@ tasks.named('test') {
 	useJUnitPlatform()
 	systemProperty 'user.timezone', 'Asia/Seoul'
 }
+
+apply from: 'gradle/test-summary.gradle'

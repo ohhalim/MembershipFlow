@@ -1,0 +1,95 @@
+import javax.xml.stream.XMLInputFactory
+
+def allowedSkippedTests = [
+	'com.membershipflow.collect.collector.DongbuCollectorManualTest',
+	'com.membershipflow.watchlist.service.AlertMailBenchTest',
+]
+
+class TestResults {
+
+	int total
+	int failed
+	Map<String, Integer> skippedByClass = new TreeMap<>()
+
+	static TestResults read(File directory) {
+		def results = new TestResults()
+		directory.listFiles()?.findAll { it.name.endsWith('.xml') }?.each { results.add(it) }
+		return results
+	}
+
+	int getSkipped() {
+		return skippedByClass.values().sum(0) as int
+	}
+
+	Map<String, Integer> skippedExcept(Collection<String> allowed) {
+		return skippedByClass.findAll { !(it.key in allowed) }
+	}
+
+	private void add(File xml) {
+		xml.withInputStream { stream ->
+			def reader = XMLInputFactory.newInstance().createXMLStreamReader(stream)
+			reader.nextTag()
+			def count = { String name -> reader.getAttributeValue(null, name) as int }
+			total += count('tests')
+			failed += count('failures') + count('errors')
+			def skippedInClass = count('skipped')
+			if (skippedInClass > 0) {
+				while (!(reader.startElement && reader.localName == 'testcase')) {
+					reader.next()
+				}
+				skippedByClass[reader.getAttributeValue(null, 'classname')] = skippedInClass
+			}
+		}
+	}
+}
+
+abstract class TestSummary extends DefaultTask {
+
+	@Internal
+	abstract DirectoryProperty getResultsDirectory()
+
+	@Internal
+	abstract SetProperty<String> getAllowedSkips()
+
+	@Internal
+	abstract Property<String> getCi()
+
+	@TaskAction
+	void summarize() {
+		def results = TestResults.read(resultsDirectory.get().asFile)
+		def passed = results.total - results.failed - results.skipped
+		def skippedClasses = results.skippedByClass.collect { "${it.key.tokenize('.').last()} ${it.value}" }.join(', ')
+		logger.quiet("테스트 결과: 전체 ${results.total}, 성공 ${passed}, 실패 ${results.failed}, 건너뜀 ${results.skipped}"
+				+ (skippedClasses ? " (${skippedClasses})" : ''))
+
+		def unexpected = results.skippedExcept(allowedSkips.get())
+		if (unexpected.isEmpty()) {
+			return
+		}
+		def message = "허용 목록에 없는 테스트를 건너뛰었습니다.\n" +
+				unexpected.collect { "  ${it.key} ${it.value}개\n" }.join('') +
+				"MySQL 테스트는 Docker가 꺼져 있으면 실행되지 않습니다. 'docker info'로 확인한 뒤 다시 실행하세요.\n" +
+				"일부러 건너뛰는 테스트라면 gradle/test-summary.gradle의 allowedSkippedTests에 추가하세요."
+		if (!(ci.getOrElse('') in ['', 'false'])) {
+			throw new GradleException(message)
+		}
+		def line = '=' * 80
+		logger.warn("\n${line}\n경고: ${message}\n${line}")
+	}
+}
+
+def testResultsDirectory = layout.buildDirectory.dir('test-results/test')
+
+def testSummary = tasks.register('testSummary', TestSummary) {
+	group = 'verification'
+	description = '마지막 테스트 실행의 전체, 성공, 실패, 건너뜀 수를 출력한다.'
+	resultsDirectory = testResultsDirectory
+	allowedSkips = allowedSkippedTests
+	ci = providers.environmentVariable('CI')
+}
+
+tasks.named('test') {
+	finalizedBy testSummary
+	outputs.upToDateWhen { TestResults.read(testResultsDirectory.get().asFile).skippedExcept(allowedSkippedTests).isEmpty() }
+	outputs.doNotCacheIf('Docker 유무에 따라 건너뛰는 테스트가 달라짐') { true }
+}
