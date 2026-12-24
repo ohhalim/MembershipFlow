@@ -16,6 +16,11 @@ import com.membershipflow.subscription.repository.SubscriptionRepository;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,6 +31,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -51,6 +57,8 @@ class PaddleRefundMySqlTest {
     SubscriptionRepository subscriptionRepository;
     @Autowired
     JdbcTemplate jdbc;
+    @Autowired
+    TransactionTemplate transaction;
 
     private final LocalDateTime now = LocalDateTime.now(SERVICE_ZONE).truncatedTo(ChronoUnit.SECONDS);
     private long memberId;
@@ -60,7 +68,8 @@ class PaddleRefundMySqlTest {
 
     @BeforeEach
     void setUp() {
-        for (String table : new String[]{"payment_webhook_event", "payment_history",
+        for (String table : new String[]{"paddle_adjustment", "paddle_cancellation_request",
+                "payment_webhook_event", "payment_history",
                 "paddle_checkout_attempt", "subscription", "member"}) {
             jdbc.update("DELETE FROM " + table);
         }
@@ -125,6 +134,91 @@ class PaddleRefundMySqlTest {
     }
 
     @Test
+    @DisplayName("나눠 환불한 금액이 결제액에 이르면 이용을 끝내고 구독을 해지한다 (#607)")
+    void partialRefunds_endAccessWhenSumReachesWholeAmount() {
+        handle("evt_1", partialRefund("adj_1", "approved", price - 1000, "KRW"));
+        assertThat(hasAccess()).isTrue();
+
+        handle("evt_2", partialRefund("adj_2", "approved", 1000, "KRW"));
+
+        assertThat(hasAccess()).isFalse();
+        assertThat(paymentStatus("txn_1")).isEqualTo("CANCELLED");
+        then(paymentsClient).should().ensureSubscriptionCanceled("sub_1");
+    }
+
+    @Test
+    @DisplayName("같은 조정이 상태만 바뀌어 다시 와도 금액을 두 번 더하지 않는다 (#607)")
+    void sameAdjustmentTwice_isCountedOnce() {
+        int half = price / 2 + 1;
+        handle("evt_1", partialRefund("adj_1", "pending_approval", half, "KRW"));
+        handle("evt_2", partialRefund("adj_1", "approved", half, "KRW"));
+        handle("evt_3", partialRefund("adj_1", "approved", half, "KRW"));
+
+        assertThat(hasAccess()).isTrue();
+        assertThat(paymentStatus("txn_1")).isEqualTo("SUCCESS");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"rejected, KRW", "reversed, KRW", "approved, USD"})
+    @DisplayName("거절되거나 취소된 조정과 통화가 다른 조정은 환불액에 더하지 않는다 (#607)")
+    void excludedAdjustments_areNotCounted(String status, String currency) {
+        handle("evt_1", partialRefund("adj_1", "approved", price - 1000, currency));
+        handle("evt_2", partialRefund("adj_1", status, price - 1000, currency));
+
+        handle("evt_3", partialRefund("adj_2", "approved", 1000, "KRW"));
+
+        assertThat(hasAccess()).isTrue();
+        assertThat(paymentStatus("txn_1")).isEqualTo("SUCCESS");
+    }
+
+    @Test
+    @DisplayName("취소된 조정의 승인 이벤트가 늦게 다시 와도 환불액에 더하지 않는다 (#607)")
+    void staleApproval_doesNotReviveReversedAdjustment() {
+        String approved = partialRefund("adj_1", "approved", price - 1000, "KRW");
+        handle("evt_1", now.minusMinutes(1), partialRefund("adj_1", "reversed", price - 1000, "KRW"));
+        handle("evt_2", now.minusMinutes(2), approved);
+
+        handle("evt_3", partialRefund("adj_2", "approved", 1000, "KRW"));
+
+        assertThat(hasAccess()).isTrue();
+    }
+
+    @Test
+    @DisplayName("같은 분쟁의 지급 거절 경고와 지급 거절은 한 번만 더한다 (#607)")
+    void chargebackAfterWarning_isCountedOnce() {
+        int half = price / 2 + 1;
+        handle("evt_1", partialAdjustment("adj_1", "chargeback_warning", "approved", half, "KRW"));
+        handle("evt_2", partialAdjustment("adj_2", "chargeback", "approved", half, "KRW"));
+        assertThat(hasAccess()).isTrue();
+
+        handle("evt_3", partialAdjustment("adj_3", "refund", "approved", half, "KRW"));
+        assertThat(hasAccess()).isFalse();
+    }
+
+    @Test
+    @DisplayName("일부 환불 두 건이 동시에 와도 합계가 결제액이면 이용을 끝낸다 (#607)")
+    void simultaneousPartialRefunds_endAccess() throws Exception {
+        int half = price / 2;
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> second = transaction.execute(status -> {
+                handle("evt_1", partialRefund("adj_1", "approved", half, "KRW"));
+                Future<?> waiting = executor.submit(() ->
+                        handle("evt_2", partialRefund("adj_2", "approved", price - half, "KRW")));
+                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS))
+                        .isInstanceOf(TimeoutException.class);
+                return waiting;
+            });
+            second.get(30, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(hasAccess()).isFalse();
+        then(paymentsClient).should().ensureSubscriptionCanceled("sub_1");
+    }
+
+    @Test
     @DisplayName("지난 달 결제만 환불하면 이번 달 이용은 유지한다")
     void refundOfEarlierPayment_keepsAccess() {
         insertPayment("txn_2", now.minusDays(1));
@@ -164,6 +258,33 @@ class PaddleRefundMySqlTest {
 
         assertThat(hasAccess()).isFalse();
         then(paymentsClient).should(never()).ensureSubscriptionCanceled(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    @DisplayName("환불로 끝난 이용은 뒤이어 온 구독 변경 이벤트로 되살아나지 않는다 (#607)")
+    void subscriptionUpdatedAfterRefund_doesNotRestoreAccess(boolean cancelScheduled) {
+        if (cancelScheduled) {
+            jdbc.update("UPDATE subscription SET status = 'CANCELLED', cancelled_at = ?", now.minusDays(1));
+        }
+        handle("evt_1", adjustment("adjustment.created", "refund", "approved", "full", price, "txn_1"));
+
+        handle("evt_2", subscriptionUpdated(cancelScheduled));
+
+        assertThat(hasAccess()).isFalse();
+        assertThat(processed("evt_2")).isTrue();
+    }
+
+    @Test
+    @DisplayName("지난 결제만 환불한 구독은 구독 변경 이벤트를 그대로 반영한다 (#607)")
+    void subscriptionUpdatedAfterEarlierRefund_isApplied() {
+        insertPayment("txn_2", now.minusDays(1));
+        handle("evt_1", adjustment("adjustment.created", "refund", "approved", "full", price, "txn_1"));
+
+        handle("evt_2", subscriptionUpdated(true));
+
+        assertThat(hasAccess()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT status FROM subscription", String.class)).isEqualTo("CANCELLED");
     }
 
     @Test
@@ -214,8 +335,35 @@ class PaddleRefundMySqlTest {
     }
 
     private void handle(String eventId, String event) {
+        handle(eventId, now, event);
+    }
+
+    private void handle(String eventId, LocalDateTime occurredAt, String event) {
         handler.handle(event.replaceFirst("\\{", "{\"event_id\":\"" + eventId + "\",\"occurred_at\":\""
-                + now.atZone(SERVICE_ZONE).toOffsetDateTime() + "\","), "signed");
+                + occurredAt.atZone(SERVICE_ZONE).toOffsetDateTime() + "\","), "signed");
+    }
+
+    private String subscriptionUpdated(boolean cancelScheduled) {
+        String periodEnd = now.plusDays(27).atZone(SERVICE_ZONE).toOffsetDateTime().toString();
+        return """
+                {"event_type":"subscription.updated","data":{"id":"sub_1","status":"active",
+                 "collection_mode":"automatic","currency_code":"KRW","next_billed_at":%s,
+                 "items":[{"quantity":1,"price":{"id":"pri_monthly"}}],"scheduled_change":%s}}""".formatted(
+                cancelScheduled ? null : "\"" + periodEnd + "\"",
+                cancelScheduled ? "{\"action\":\"cancel\",\"effective_at\":\"" + periodEnd + "\"}" : null);
+    }
+
+    private String partialRefund(String adjustmentId, String status, int total, String currency) {
+        return partialAdjustment(adjustmentId, "refund", status, total, currency);
+    }
+
+    private String partialAdjustment(String adjustmentId, String action, String status,
+                                     int total, String currency) {
+        return """
+                {"event_type":"adjustment.updated","data":{"id":"%s","action":"%s","status":"%s",
+                 "type":"partial","transaction_id":"txn_1","subscription_id":"sub_1",
+                 "currency_code":"%s","totals":{"total":"%d"}}}""".formatted(
+                adjustmentId, action, status, currency, total);
     }
 
     private String adjustment(String eventType, String action, String status, String type,

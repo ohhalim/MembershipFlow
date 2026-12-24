@@ -45,6 +45,9 @@ class ChatResult(Protocol):
     @property
     def proposal(self) -> object | None: ...
 
+    @property
+    def change(self) -> object | None: ...
+
 
 @dataclass(frozen=True)
 class LlmError:
@@ -243,10 +246,14 @@ def configure_usage_log(path: Path | None) -> None:
 def _write(usage: ChatUsage, result: ChatResult | None, error: BaseException | None) -> None:
     try:
         outcome = _error_outcome(error, usage) if result is None else _reply_outcome(result)
-        record = usage.record(outcome, result is not None and result.proposal is not None)
+        record = usage.record(outcome, result is not None and _has_card(result))
         usage_logger.info(json.dumps(record, ensure_ascii=False))
     except Exception as exc:
         logger.warning("agent usage log failed error=%s", type(exc).__name__)
+
+
+def _has_card(result: ChatResult) -> bool:
+    return result.proposal is not None or result.change is not None
 
 
 def _reply_outcome(result: ChatResult) -> str:

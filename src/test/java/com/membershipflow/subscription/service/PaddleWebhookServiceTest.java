@@ -23,7 +23,9 @@ import com.membershipflow.subscription.entity.PaymentProvider;
 import com.membershipflow.subscription.entity.Subscription;
 import com.membershipflow.subscription.entity.SubscriptionPlan;
 import com.membershipflow.subscription.entity.SubscriptionStatus;
+import com.membershipflow.subscription.repository.PaddleAdjustmentRepository;
 import com.membershipflow.subscription.repository.PaddleCheckoutAttemptRepository;
+import com.membershipflow.subscription.repository.PaddleRefusedPaymentRepository;
 import com.membershipflow.subscription.repository.PaymentHistoryRepository;
 import com.membershipflow.subscription.repository.PaymentWebhookEventRepository;
 import com.membershipflow.subscription.repository.SubscriptionRepository;
@@ -49,6 +51,9 @@ class PaddleWebhookServiceTest {
     @Mock SubscriptionRepository subscriptionRepository;
     @Mock PaymentHistoryRepository paymentHistoryRepository;
     @Mock PaymentWebhookEventRepository webhookEventRepository;
+    @Mock PaddleAdjustmentRepository adjustmentRepository;
+    @Mock PaddleRefusedPaymentRepository refusedPaymentRepository;
+    @Mock PaddleCancellationStateService cancellationState;
 
     private PaddleWebhookService service;
     private PaddleCheckoutAttempt attempt;
@@ -60,7 +65,10 @@ class PaddleWebhookServiceTest {
                 new ObjectMapper(), verifier, priceResolver, attemptRepository,
                 subscriptionRepository, paymentHistoryRepository, webhookEventRepository,
                 new PaddleCouponDiscount("dsc_attendance"),
-                new PaddleRefundService(paymentHistoryRepository, subscriptionRepository));
+                new PaddleRefundService(paymentHistoryRepository, subscriptionRepository,
+                        attemptRepository, adjustmentRepository, refusedPaymentRepository,
+                        cancellationState),
+                cancellationState);
 
         Member member = Member.builder().id(10L).email("buyer@test.com").build();
         SubscriptionPlan plan = mock(SubscriptionPlan.class);

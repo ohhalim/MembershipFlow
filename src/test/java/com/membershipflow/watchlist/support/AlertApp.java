@@ -12,6 +12,7 @@ import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TimeZone;
 
 public class AlertApp {
 
@@ -46,7 +47,8 @@ public class AlertApp {
     public static Process fork(Path log, String... args) throws IOException {
         List<String> command = new ArrayList<>(List.of(
                 Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-Xmx1g", "-cp", System.getProperty("java.class.path"), AlertApp.class.getName()));
+                "-Xmx1g", "-Duser.timezone=" + TimeZone.getDefault().getID(),
+                "-cp", System.getProperty("java.class.path"), AlertApp.class.getName()));
         command.addAll(List.of(args));
         File output = log.toFile();
         return new ProcessBuilder(command)
