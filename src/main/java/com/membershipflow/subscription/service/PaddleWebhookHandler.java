@@ -1,6 +1,5 @@
 package com.membershipflow.subscription.service;
 
-import com.membershipflow.subscription.client.PaddlePaymentsClient;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -9,11 +8,11 @@ import org.springframework.stereotype.Service;
 public class PaddleWebhookHandler {
 
     private final PaddleWebhookService webhookService;
-    private final PaddlePaymentsClient paymentsClient;
+    private final PaddleCancellationService cancellationService;
 
     public void handle(String rawBody, String signatureHeader) {
         webhookService.handle(rawBody, signatureHeader).ifPresent(refunded -> {
-            paymentsClient.ensureSubscriptionCanceled(refunded.externalSubscriptionId());
+            cancellationService.cancel(refunded.externalSubscriptionId());
             webhookService.record(refunded);
         });
     }

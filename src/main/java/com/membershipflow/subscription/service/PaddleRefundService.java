@@ -34,6 +34,7 @@ public class PaddleRefundService {
     private final PaymentHistoryRepository paymentHistoryRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final PaddleAdjustmentRepository adjustmentRepository;
+    private final PaddleCancellationStateService cancellationState;
 
     @Transactional
     public Optional<String> apply(JsonNode data, LocalDateTime occurredAt) {
@@ -72,19 +73,29 @@ public class PaddleRefundService {
         if (subscription == null) {
             log.info("Paddle 이전 구독 환불, 현재 이용 유지: transactionId={}, subscriptionId={}",
                     transactionId, subscriptionId);
-            return Optional.ofNullable(subscriptionId);
+            return requestCancellation(subscriptionId);
         }
         if (paymentHistoryRepository.existsBySubscriptionIdAndStatusAndBilledAtAfter(
                 subscription.getId(), PaymentStatus.SUCCESS, payment.getBilledAt())) {
             log.info("Paddle 지난 결제 환불, 이용 유지: transactionId={}", transactionId);
-            return Optional.empty();
+            return cancellationState.isRequested(subscriptionId)
+                    ? Optional.of(subscriptionId) : Optional.empty();
         }
 
         boolean renewalStopped = subscription.getStatus() == SubscriptionStatus.CANCELLED;
         subscription.endByRefund(occurredAt);
         log.info("Paddle 환불로 이용 종료: transactionId={}, subscriptionId={}, action={}",
                 transactionId, subscriptionId, action);
-        return firstNotice && renewalStopped ? Optional.empty() : Optional.of(subscriptionId);
+        if (firstNotice && renewalStopped && !cancellationState.isRequested(subscriptionId)) {
+            return Optional.empty();
+        }
+        return requestCancellation(subscriptionId);
+    }
+
+    private Optional<String> requestCancellation(String subscriptionId) {
+        if (subscriptionId == null) return Optional.empty();
+        cancellationState.request(subscriptionId);
+        return Optional.of(subscriptionId);
     }
 
     public boolean isEndedByRefund(Subscription subscription) {

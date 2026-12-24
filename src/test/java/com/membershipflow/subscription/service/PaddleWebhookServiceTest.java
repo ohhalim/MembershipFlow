@@ -51,6 +51,7 @@ class PaddleWebhookServiceTest {
     @Mock PaymentHistoryRepository paymentHistoryRepository;
     @Mock PaymentWebhookEventRepository webhookEventRepository;
     @Mock PaddleAdjustmentRepository adjustmentRepository;
+    @Mock PaddleCancellationStateService cancellationState;
 
     private PaddleWebhookService service;
     private PaddleCheckoutAttempt attempt;
@@ -62,8 +63,9 @@ class PaddleWebhookServiceTest {
                 new ObjectMapper(), verifier, priceResolver, attemptRepository,
                 subscriptionRepository, paymentHistoryRepository, webhookEventRepository,
                 new PaddleCouponDiscount("dsc_attendance"),
-                new PaddleRefundService(
-                        paymentHistoryRepository, subscriptionRepository, adjustmentRepository));
+                new PaddleRefundService(paymentHistoryRepository, subscriptionRepository,
+                        adjustmentRepository, cancellationState),
+                cancellationState);
 
         Member member = Member.builder().id(10L).email("buyer@test.com").build();
         SubscriptionPlan plan = mock(SubscriptionPlan.class);

@@ -68,7 +68,8 @@ class PaddleRefundMySqlTest {
 
     @BeforeEach
     void setUp() {
-        for (String table : new String[]{"paddle_adjustment", "payment_webhook_event", "payment_history",
+        for (String table : new String[]{"paddle_adjustment", "paddle_cancellation_request",
+                "payment_webhook_event", "payment_history",
                 "paddle_checkout_attempt", "subscription", "member"}) {
             jdbc.update("DELETE FROM " + table);
         }

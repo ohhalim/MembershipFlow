@@ -32,6 +32,7 @@ public class PaddlePaymentsClient {
 
     private static final ZoneId SERVICE_ZONE = ZoneId.of("Asia/Seoul");
     private static final String ALREADY_CANCELED = "subscription_is_canceled_action_invalid";
+    private static final String ALREADY_SCHEDULED = "subscription_locked_pending_changes";
     static final String TRANSACTION_CIRCUIT = "paddleTransaction";
 
     private final RestClient restClient;
@@ -143,15 +144,25 @@ public class PaddlePaymentsClient {
     }
 
     public void ensureSubscriptionCanceled(String subscriptionId) {
+        ensureCanceled(subscriptionId, "immediately", List.of(ALREADY_CANCELED));
+    }
+
+    public void ensureRenewalStopped(String subscriptionId) {
+        ensureCanceled(subscriptionId, "next_billing_period",
+                List.of(ALREADY_CANCELED, ALREADY_SCHEDULED));
+    }
+
+    private void ensureCanceled(String subscriptionId, String effectiveFrom,
+                                List<String> alreadyStoppedCodes) {
         try {
             restClient.post()
                     .uri("/subscriptions/{subscriptionId}/cancel", subscriptionId)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("effective_from", "immediately"))
+                    .body(Map.of("effective_from", effectiveFrom))
                     .retrieve()
                     .toBodilessEntity();
         } catch (RestClientResponseException e) {
-            if (e.getResponseBodyAsString().contains(ALREADY_CANCELED)) {
+            if (alreadyStoppedCodes.stream().anyMatch(e.getResponseBodyAsString()::contains)) {
                 return;
             }
             log.error("환불된 Paddle 구독 해지 실패, 다음 결제를 막으려면 직접 해지 필요: subscriptionId={}, status={}",
