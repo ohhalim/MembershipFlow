@@ -51,6 +51,7 @@ public class PaddleWebhookService {
     private final PaymentWebhookEventRepository webhookEventRepository;
     private final PaddleCouponDiscount couponDiscount;
     private final PaddleRefundService refundService;
+    private final PaddleCancellationStateService cancellationState;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Optional<RefundedSubscription> handle(String rawBody, String signatureHeader) {
@@ -109,7 +110,12 @@ public class PaddleWebhookService {
             log.error("Paddle 결제 완료 이벤트 반영 거절, 결제 내역 대조 필요: "
                             + "eventId={}, transactionId={}, check={}, code={}",
                     eventId, data.path("id").asText(), e.getCheck(), e.getErrorCode());
-            throw e;
+            String transactionId = data.path("id").asText(null);
+            if (transactionId == null) throw e;
+            int amount = data.path("details").path("totals").path("grand_total").asInt(-1);
+            throw new PaddlePaymentRefusedException(e, transactionId,
+                    data.path("subscription_id").asText(null),
+                    amount < 0 ? null : amount, occurredAt);
         }
     }
 
@@ -138,6 +144,11 @@ public class PaddleWebhookService {
                         ErrorCode.PAYMENT_DATA_MISMATCH, "checkout_attempt"));
 
         validateTransaction(data, customData, attempt, transactionId);
+        if (refundService.isWholeAmountReturned(transactionId, attempt.expectedAmount())) {
+            log.warn("Paddle 전액 환불한 결제의 완료 이벤트, 이용을 열지 않음: transactionId={}", transactionId);
+            attempt.fail(occurredAt);
+            return;
+        }
 
         String customerId = requiredText(data, "customer_id");
         Subscription subscription = subscriptionRepository
@@ -175,7 +186,7 @@ public class PaddleWebhookService {
         validateRecurringTransaction(data, subscription);
         LocalDateTime nextBillingAt = parseDateTime(
                 requiredText(data.path("billing_period"), "ends_at"));
-        subscription.syncPaddleActive(nextBillingAt, occurredAt);
+        applyRenewal(subscription, transactionId, nextBillingAt, occurredAt);
         if (existingHistory == null) {
             paymentHistoryRepository.save(PaymentHistory.builder()
                     .member(subscription.getMember())
@@ -189,6 +200,26 @@ public class PaddleWebhookService {
         } else {
             existingHistory.completePaddle(occurredAt);
         }
+    }
+
+    private void applyRenewal(Subscription subscription, String transactionId,
+                              LocalDateTime nextBillingAt, LocalDateTime occurredAt) {
+        String subscriptionId = subscription.getExternalSubscriptionId();
+        if (subscription.getMember().isWithdrawn()) {
+            cancellationState.request(subscriptionId);
+            log.error("탈퇴한 회원의 Paddle 갱신 결제 완료, 해지와 환불 확인 필요: "
+                    + "transactionId={}, subscriptionId={}", transactionId, subscriptionId);
+            return;
+        }
+        if (cancellationState.isRequested(subscriptionId)
+                || refundService.isEndedByRefund(subscription)) {
+            subscription.keepPaidPeriod(nextBillingAt, occurredAt);
+            cancellationState.request(subscriptionId);
+            log.error("환불한 Paddle 구독의 갱신 결제 완료, 낸 기간은 이용 유지하고 다음 결제 해지 재시도: "
+                    + "transactionId={}, subscriptionId={}", transactionId, subscriptionId);
+            return;
+        }
+        subscription.syncPaddleActive(nextBillingAt, occurredAt);
     }
 
     private void failTransaction(JsonNode data, LocalDateTime occurredAt) {
@@ -236,23 +267,37 @@ public class PaddleWebhookService {
             case "active", "trialing" -> syncActiveSubscription(data, subscription, occurredAt);
             case "past_due" -> subscription.syncPaddlePastDue(occurredAt);
             case "paused" -> subscription.syncPaddleSuspended(occurredAt);
-            case "canceled" -> subscription.syncPaddleCanceled(
-                    optionalDateTime(data, "canceled_at") == null
-                            ? occurredAt : optionalDateTime(data, "canceled_at"),
-                    occurredAt);
+            case "canceled" -> syncCanceledSubscription(data, subscription, occurredAt);
             default -> throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
         }
     }
 
+    private void syncCanceledSubscription(JsonNode data, Subscription subscription,
+                                          LocalDateTime occurredAt) {
+        String subscriptionId = subscription.getExternalSubscriptionId();
+        if (cancellationState.isRequested(subscriptionId)
+                && subscription.isActiveAt(LocalDateTime.now(SERVICE_ZONE))) {
+            subscription.cancel();
+        } else {
+            LocalDateTime canceledAt = optionalDateTime(data, "canceled_at");
+            subscription.syncPaddleCanceled(canceledAt == null ? occurredAt : canceledAt, occurredAt);
+        }
+        cancellationState.confirmCanceled(subscriptionId);
+    }
+
     private void syncActiveSubscription(JsonNode data, Subscription subscription,
                                         LocalDateTime occurredAt) {
-        if (refundService.isEndedByRefund(subscription)) {
-            log.info("Paddle 환불로 끝난 이용, 구독 변경 이벤트로 되살리지 않음: subscriptionId={}",
+        JsonNode scheduledChange = data.path("scheduled_change");
+        boolean cancelScheduled = "cancel".equals(scheduledChange.path("action").asText());
+        if (cancelScheduled) {
+            cancellationState.confirmScheduled(subscription.getExternalSubscriptionId(), occurredAt);
+        }
+        if (subscription.getMember().isWithdrawn() || refundService.isEndedByRefund(subscription)) {
+            log.info("Paddle 탈퇴하거나 환불로 끝난 이용, 구독 변경 이벤트로 되살리지 않음: subscriptionId={}",
                     subscription.getExternalSubscriptionId());
             return;
         }
-        JsonNode scheduledChange = data.path("scheduled_change");
-        if ("cancel".equals(scheduledChange.path("action").asText())) {
+        if (cancelScheduled) {
             subscription.schedulePaddleCancellation(
                     parseDateTime(requiredText(scheduledChange, "effective_at")), occurredAt);
             return;

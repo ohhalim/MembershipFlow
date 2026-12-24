@@ -17,6 +17,11 @@ public interface PaddleCheckoutAttemptRepository extends JpaRepository<PaddleChe
     Optional<PaddleCheckoutAttempt> findFirstByMemberIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
             Long memberId, PaddleCheckoutAttemptStatus status, LocalDateTime expiresAt);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM PaddleCheckoutAttempt a WHERE a.externalTransactionId = :externalTransactionId")
+    Optional<PaddleCheckoutAttempt> findByExternalTransactionIdForUpdate(
+            @Param("externalTransactionId") String externalTransactionId);
+
     @Modifying
     @Query("DELETE FROM PaddleCheckoutAttempt a WHERE a.member.id = :memberId AND a.status <> :status")
     int deleteByMemberIdAndStatusNot(@Param("memberId") Long memberId,

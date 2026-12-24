@@ -17,6 +17,7 @@ import com.membershipflow.subscription.entity.PaymentStatus;
 import com.membershipflow.subscription.entity.Subscription;
 import com.membershipflow.subscription.entity.SubscriptionPlan;
 import com.membershipflow.subscription.entity.SubscriptionStatus;
+import com.membershipflow.subscription.repository.PaddleAdjustmentRepository;
 import com.membershipflow.subscription.repository.PaddleCheckoutAttemptRepository;
 import com.membershipflow.subscription.repository.PaymentHistoryRepository;
 import com.membershipflow.subscription.repository.PaymentWebhookEventRepository;
@@ -74,9 +75,12 @@ class PaddleCompletionConcurrencyTest {
     PaymentHistoryRepository paymentHistoryRepository;
     @Autowired
     PaymentWebhookEventRepository webhookEventRepository;
+    @Autowired
+    PaddleAdjustmentRepository adjustmentRepository;
 
     @AfterEach
     void tearDown() {
+        adjustmentRepository.deleteAll();
         webhookEventRepository.deleteAll();
         paymentHistoryRepository.deleteAll();
         attemptRepository.deleteAll();
