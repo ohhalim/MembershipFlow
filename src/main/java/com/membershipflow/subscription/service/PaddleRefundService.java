@@ -4,14 +4,19 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.membershipflow.common.exception.BusinessException;
 import com.membershipflow.common.exception.ErrorCode;
 import com.membershipflow.subscription.entity.PaddleAdjustment;
+import com.membershipflow.subscription.entity.PaddleRefusedPayment;
 import com.membershipflow.subscription.entity.PaymentHistory;
 import com.membershipflow.subscription.entity.PaymentStatus;
 import com.membershipflow.subscription.entity.Subscription;
 import com.membershipflow.subscription.entity.SubscriptionStatus;
 import com.membershipflow.subscription.repository.PaddleAdjustmentRepository;
+import com.membershipflow.subscription.repository.PaddleCheckoutAttemptRepository;
+import com.membershipflow.subscription.repository.PaddleRefusedPaymentRepository;
 import com.membershipflow.subscription.repository.PaymentHistoryRepository;
 import com.membershipflow.subscription.repository.SubscriptionRepository;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -30,10 +35,14 @@ public class PaddleRefundService {
     private static final String CHARGEBACK_WARNING = "chargeback_warning";
     private static final Set<String> MONEY_RETURNED = Set.of(REFUND, CHARGEBACK, CHARGEBACK_WARNING);
     private static final String PAYMENT_CURRENCY = "KRW";
+    private static final ZoneId SERVICE_ZONE = ZoneId.of("Asia/Seoul");
+    private static final Duration PAYMENT_ARRIVAL_WAIT = Duration.ofHours(1);
 
     private final PaymentHistoryRepository paymentHistoryRepository;
     private final SubscriptionRepository subscriptionRepository;
+    private final PaddleCheckoutAttemptRepository attemptRepository;
     private final PaddleAdjustmentRepository adjustmentRepository;
+    private final PaddleRefusedPaymentRepository refusedPaymentRepository;
     private final PaddleCancellationStateService cancellationState;
 
     @Transactional
@@ -59,8 +68,7 @@ public class PaddleRefundService {
             return Optional.empty();
         }
         if (payment == null) {
-            log.warn("Paddle 결제 기록이 없는 환불, 재전송 요청: transactionId={}", transactionId);
-            throw new BusinessException(ErrorCode.PAYMENT_WEBHOOK_RETRY_REQUIRED);
+            return refundUnrecordedPayment(transactionId, subscriptionId, subscription, occurredAt);
         }
         if (!isWholeAmountReturned(transactionId, payment.getAmount())) {
             log.info("Paddle 일부 환불, 이용 유지: transactionId={}", transactionId);
@@ -92,10 +100,14 @@ public class PaddleRefundService {
         return requestCancellation(subscriptionId);
     }
 
-    private Optional<String> requestCancellation(String subscriptionId) {
-        if (subscriptionId == null) return Optional.empty();
-        cancellationState.request(subscriptionId);
-        return Optional.of(subscriptionId);
+    @Transactional
+    public void recordRefusedPayment(PaddlePaymentRefusedException refused) {
+        if (refusedPaymentRepository.findByExternalTransactionId(refused.getTransactionId()).isPresent()) {
+            return;
+        }
+        refusedPaymentRepository.save(new PaddleRefusedPayment(
+                refused.getTransactionId(), refused.getSubscriptionId(), refused.getAmount(),
+                refused.getCheck(), refused.getOccurredAt()));
     }
 
     public boolean isEndedByRefund(Subscription subscription) {
@@ -104,6 +116,49 @@ public class PaddleRefundService {
                         subscription.getId(), PaymentStatus.FAIL)
                 .filter(latest -> latest.getStatus() == PaymentStatus.CANCELLED)
                 .isPresent();
+    }
+
+    public boolean isWholeAmountReturned(String transactionId, int paidAmount) {
+        List<PaddleAdjustment> approved = adjustmentRepository.findByExternalTransactionIdAndStatus(
+                transactionId, PaddleAdjustment.APPROVED);
+        if (approved.stream().anyMatch(PaddleAdjustment::isFull)) {
+            return true;
+        }
+        long returned = sumOf(approved, REFUND)
+                + Math.max(sumOf(approved, CHARGEBACK), sumOf(approved, CHARGEBACK_WARNING));
+        return returned >= paidAmount;
+    }
+
+    private Optional<String> refundUnrecordedPayment(String transactionId, String subscriptionId,
+                                                     Subscription subscription, LocalDateTime occurredAt) {
+        attemptRepository.findByExternalTransactionIdForUpdate(transactionId);
+        PaddleRefusedPayment refused = refusedPaymentRepository
+                .findByExternalTransactionId(transactionId)
+                .orElse(null);
+        boolean mayArriveLater = refused == null
+                && LocalDateTime.now(SERVICE_ZONE).isBefore(occurredAt.plus(PAYMENT_ARRIVAL_WAIT));
+        if (subscription != null || subscriptionId == null || mayArriveLater
+                || paymentHistoryRepository.findByExternalTransactionId(transactionId).isPresent()) {
+            log.warn("Paddle 결제 기록이 없는 환불, 재전송 요청: transactionId={}", transactionId);
+            throw new BusinessException(ErrorCode.PAYMENT_WEBHOOK_RETRY_REQUIRED);
+        }
+        int paidAmount = refused == null || refused.getAmount() == null
+                ? Integer.MAX_VALUE : refused.getAmount();
+        if (!isWholeAmountReturned(transactionId, paidAmount)) {
+            log.warn("Paddle 반영하지 않은 결제의 일부 환불, 구독 유지: transactionId={}, subscriptionId={}",
+                    transactionId, subscriptionId);
+            return Optional.empty();
+        }
+        log.error("Paddle 반영하지 않은 결제의 전액 환불, 구독 해지: "
+                        + "transactionId={}, subscriptionId={}, refusedCheck={}",
+                transactionId, subscriptionId, refused == null ? null : refused.getReason());
+        return requestCancellation(subscriptionId);
+    }
+
+    private Optional<String> requestCancellation(String subscriptionId) {
+        if (subscriptionId == null) return Optional.empty();
+        cancellationState.request(subscriptionId);
+        return Optional.of(subscriptionId);
     }
 
     private PaddleAdjustment saveAdjustment(JsonNode data, LocalDateTime occurredAt) {
@@ -118,17 +173,6 @@ public class PaddleRefundService {
                 data.path("currency_code").asText(), data.path("totals").path("total").asInt(),
                 occurredAt);
         return adjustmentRepository.save(adjustment);
-    }
-
-    private boolean isWholeAmountReturned(String transactionId, int paidAmount) {
-        List<PaddleAdjustment> approved = adjustmentRepository.findByExternalTransactionIdAndStatus(
-                transactionId, PaddleAdjustment.APPROVED);
-        if (approved.stream().anyMatch(PaddleAdjustment::isFull)) {
-            return true;
-        }
-        long returned = sumOf(approved, REFUND)
-                + Math.max(sumOf(approved, CHARGEBACK), sumOf(approved, CHARGEBACK_WARNING));
-        return returned >= paidAmount;
     }
 
     private long sumOf(List<PaddleAdjustment> adjustments, String action) {

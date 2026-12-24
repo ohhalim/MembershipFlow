@@ -110,7 +110,12 @@ public class PaddleWebhookService {
             log.error("Paddle 결제 완료 이벤트 반영 거절, 결제 내역 대조 필요: "
                             + "eventId={}, transactionId={}, check={}, code={}",
                     eventId, data.path("id").asText(), e.getCheck(), e.getErrorCode());
-            throw e;
+            String transactionId = data.path("id").asText(null);
+            if (transactionId == null) throw e;
+            int amount = data.path("details").path("totals").path("grand_total").asInt(-1);
+            throw new PaddlePaymentRefusedException(e, transactionId,
+                    data.path("subscription_id").asText(null),
+                    amount < 0 ? null : amount, occurredAt);
         }
     }
 
@@ -139,6 +144,11 @@ public class PaddleWebhookService {
                         ErrorCode.PAYMENT_DATA_MISMATCH, "checkout_attempt"));
 
         validateTransaction(data, customData, attempt, transactionId);
+        if (refundService.isWholeAmountReturned(transactionId, attempt.expectedAmount())) {
+            log.warn("Paddle 전액 환불한 결제의 완료 이벤트, 이용을 열지 않음: transactionId={}", transactionId);
+            attempt.fail(occurredAt);
+            return;
+        }
 
         String customerId = requiredText(data, "customer_id");
         Subscription subscription = subscriptionRepository

@@ -13,12 +13,18 @@ import com.membershipflow.common.exception.BusinessException;
 import com.membershipflow.common.exception.ErrorCode;
 import com.membershipflow.member.service.MemberWithdrawalService;
 import com.membershipflow.subscription.client.PaddlePaymentsClient;
+import com.membershipflow.subscription.repository.PaddleCheckoutAttemptRepository;
 import com.membershipflow.subscription.repository.SubscriptionRepository;
 import com.membershipflow.subscription.scheduler.PaddleCancellationScheduler;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,6 +38,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -60,6 +67,10 @@ class PaddleRefundCancellationMySqlTest {
     MemberWithdrawalService withdrawalService;
     @Autowired
     SubscriptionRepository subscriptionRepository;
+    @Autowired
+    PaddleCheckoutAttemptRepository attemptRepository;
+    @Autowired
+    TransactionTemplate transaction;
     @Autowired
     JdbcTemplate jdbc;
 
@@ -204,6 +215,128 @@ class PaddleRefundCancellationMySqlTest {
         assertThat(cancellationRequests()).isEmpty();
     }
 
+    @Test
+    @DisplayName("이중 결제로 거절한 결제를 환불하면 그 구독만 해지하고 쓰던 구독은 유지한다 (#607)")
+    void refundOfRefusedPayment_cancelsItsSubscription(CapturedOutput output) {
+        refuseSecondPayment();
+
+        handle("evt_refund", now, refund("txn_2", "sub_2"));
+
+        then(paymentsClient).should().ensureSubscriptionCanceled("sub_2");
+        then(paymentsClient).should(never()).ensureSubscriptionCanceled("sub_1");
+        assertThat(processed("evt_refund")).isTrue();
+        assertThat(cancellationRequests()).isEmpty();
+        assertThat(hasAccess()).isTrue();
+        assertThat(output.getOut()).contains("Paddle 반영하지 않은 결제의 전액 환불, 구독 해지");
+    }
+
+    @Test
+    @DisplayName("거절한 결제를 나눠 환불하면 합계가 결제액에 이를 때 구독을 해지한다 (#607)")
+    void partialRefundsOfRefusedPayment_cancelWhenSumReachesWholeAmount() {
+        refuseSecondPayment();
+
+        handle("evt_1", now, adjustment("adj_1", "partial", price - 1000, "txn_2", "sub_2"));
+        then(paymentsClient).should(never()).ensureSubscriptionCanceled(any());
+
+        handle("evt_2", now, adjustment("adj_2", "partial", 1000, "txn_2", "sub_2"));
+        then(paymentsClient).should().ensureSubscriptionCanceled("sub_2");
+    }
+
+    @Test
+    @DisplayName("거절했다가 전액 환불한 결제가 다시 와도 이용을 열지 않는다 (#607)")
+    void redeliveredRefusedPaymentAfterRefund_doesNotOpenAccess() {
+        String second = refuseSecondPayment();
+        handle("evt_refund", now, refund("txn_2", "sub_2"));
+        jdbc.update("UPDATE subscription SET status = 'CANCELLED', next_billing_at = ?", now.minusDays(1));
+
+        handle("evt_second", now, second);
+
+        assertThat(hasAccess()).isFalse();
+        assertThat(processed("evt_second")).isTrue();
+        assertThat(jdbc.queryForObject("SELECT external_subscription_id FROM subscription", String.class))
+                .isEqualTo("sub_1");
+        assertThat(payments()).containsExactly("txn_1");
+    }
+
+    @Test
+    @DisplayName("탈퇴 뒤 완료돼 거절한 결제를 환불하면 그 구독을 해지한다 (#607)")
+    void refundOfPaymentRefusedAfterWithdrawal_cancelsItsSubscription() {
+        insertAttempt("attempt_1", "txn_1", now.minusDays(1));
+        withdrawalService.withdraw(memberId);
+        assertThatThrownBy(() -> handle("evt_late", now, firstPayment("txn_1", "sub_1", "attempt_1")))
+                .isInstanceOf(BusinessException.class);
+
+        handle("evt_refund", now, refund("txn_1", "sub_1"));
+
+        then(paymentsClient).should().ensureSubscriptionCanceled("sub_1");
+        assertThat(processed("evt_refund")).isTrue();
+    }
+
+    @Test
+    @DisplayName("거절 기록이 없으면 한 시간 동안은 늦은 결제를 기다리고, 지나면 구독을 해지한다 (#607)")
+    void refundWithoutPaymentOrRefusal_waitsForPaymentThenCancels() {
+        insertAttempt("attempt_1", "txn_1", now);
+        String refund = refund("txn_1", "sub_1");
+        assertThatThrownBy(() -> handle("evt_refund", now.minusMinutes(50), refund))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(
+                        exception.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_WEBHOOK_RETRY_REQUIRED));
+        then(paymentsClient).shouldHaveNoInteractions();
+
+        handle("evt_refund", now.minusMinutes(61), refund);
+        then(paymentsClient).should().ensureSubscriptionCanceled("sub_1");
+
+        handle("evt_late", now, firstPayment("txn_1", "sub_1", "attempt_1"));
+        assertThat(subscriptionRepository.count()).isZero();
+        assertThat(payments()).isEmpty();
+        assertThat(processed("evt_late")).isTrue();
+    }
+
+    @Test
+    @DisplayName("기다리는 동안 결제가 늦게 오면 이용을 열었다가 환불 재전송에서 끝낸다 (#607)")
+    void paymentArrivingWithinWait_isRecordedThenRefunded() {
+        insertAttempt("attempt_1", "txn_1", now);
+        String refund = refund("txn_1", "sub_1");
+        assertThatThrownBy(() -> handle("evt_refund", now, refund)).isInstanceOf(BusinessException.class);
+
+        handle("evt_late", now.minusSeconds(5), firstPayment("txn_1", "sub_1", "attempt_1"));
+        assertThat(hasAccess()).isTrue();
+        handle("evt_refund", now, refund);
+
+        assertThat(hasAccess()).isFalse();
+        assertThat(paymentStatus("txn_1")).isEqualTo("CANCELLED");
+        then(paymentsClient).should().ensureSubscriptionCanceled("sub_1");
+    }
+
+    @Test
+    @DisplayName("거절했던 결제가 다시 와 반영되는 중에 환불이 겹쳐도 이용이 남지 않는다 (#607)")
+    void refundOverlappingAcceptedRedelivery_endsAccess() throws Exception {
+        String second = refuseSecondPayment();
+        jdbc.update("UPDATE subscription SET status = 'CANCELLED', next_billing_at = ?", now.minusDays(1));
+        String refund = refund("txn_2", "sub_2");
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> overlapping = transaction.execute(status -> {
+                attemptRepository.findByIdForUpdate("attempt_2");
+                Future<?> waiting = executor.submit(() -> handle("evt_refund", now, refund));
+                assertThatThrownBy(() -> waiting.get(2, TimeUnit.SECONDS))
+                        .isInstanceOf(TimeoutException.class);
+                handle("evt_second", now, second);
+                return waiting;
+            });
+            assertThatThrownBy(() -> overlapping.get(30, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(BusinessException.class);
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(hasAccess()).isTrue();
+
+        handle("evt_refund", now, refund);
+
+        assertThat(hasAccess()).isFalse();
+        then(paymentsClient).should().ensureSubscriptionCanceled("sub_2");
+    }
+
     private String refundWithFailedCancellation() {
         insertSubscription();
         willThrow(new BusinessException(ErrorCode.PAYMENT_STATUS_CHECK_FAILED))
@@ -212,6 +345,17 @@ class PaddleRefundCancellationMySqlTest {
         assertThatThrownBy(() -> handle("evt_refund", now, refund)).isInstanceOf(BusinessException.class);
         assertThat(hasAccess()).isFalse();
         return refund;
+    }
+
+    private String refuseSecondPayment() {
+        insertSubscription();
+        insertAttempt("attempt_2", "txn_2", now);
+        String second = firstPayment("txn_2", "sub_2", "attempt_2");
+        assertThatThrownBy(() -> handle("evt_second", now, second))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(
+                        exception.getErrorCode()).isEqualTo(ErrorCode.SUBSCRIPTION_ALREADY_EXISTS));
+        assertThat(processed("evt_second")).isFalse();
+        return second;
     }
 
     private void handle(String eventId, LocalDateTime occurredAt, String event) {
@@ -237,6 +381,16 @@ class PaddleRefundCancellationMySqlTest {
                  "items":[{"quantity":1,"price":{"id":"pri_monthly"}}],
                  "billing_period":{"ends_at":"%s"},
                  "details":{"totals":{"grand_total":"%d"}}}}""".formatted(transactionId, offset(endsAt), price);
+    }
+
+    private String firstPayment(String transactionId, String subscriptionId, String attemptId) {
+        return """
+                {"event_type":"transaction.completed","data":{"id":"%s","status":"completed",
+                 "customer_id":"ctm_1","subscription_id":"%s","collection_mode":"automatic",
+                 "currency_code":"KRW","custom_data":{"checkout_attempt_id":"%s","member_id":%d,"plan_id":%d},
+                 "items":[{"quantity":1,"price":{"id":"pri_monthly"}}],
+                 "details":{"totals":{"grand_total":"%d"}}}}"""
+                .formatted(transactionId, subscriptionId, attemptId, memberId, planId, price);
     }
 
     private String subscriptionEvent(String status, LocalDateTime nextBilledAt, LocalDateTime cancelAt) {
@@ -265,6 +419,12 @@ class PaddleRefundCancellationMySqlTest {
                 price, now.minusDays(30));
     }
 
+    private void insertAttempt(String id, String transactionId, LocalDateTime createdAt) {
+        jdbc.update("INSERT INTO paddle_checkout_attempt (id, member_id, plan_id, external_transaction_id, "
+                        + "status, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?)",
+                id, memberId, planId, transactionId, createdAt.plusMinutes(30), createdAt, createdAt);
+    }
+
     private boolean hasAccess() {
         return subscriptionRepository.findByMemberId(memberId).orElseThrow()
                 .isActiveAt(LocalDateTime.now(SERVICE_ZONE));
@@ -281,6 +441,10 @@ class PaddleRefundCancellationMySqlTest {
     private List<String> cancellationRequests() {
         return jdbc.queryForList(
                 "SELECT external_subscription_id FROM paddle_cancellation_request", String.class);
+    }
+
+    private List<String> payments() {
+        return jdbc.queryForList("SELECT external_transaction_id FROM payment_history", String.class);
     }
 
     private String paymentStatus(String transactionId) {
