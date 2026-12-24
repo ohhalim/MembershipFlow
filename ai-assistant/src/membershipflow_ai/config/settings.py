@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     agent_llm_model: str = "gemini-2.5-flash"
     agent_daily_limit: int = Field(default=30, ge=1)
     agent_max_steps: int = Field(default=6, ge=1)
+    agent_usage_log_file: Path | None = None
     elasticsearch_url: str = "http://localhost:9208"
     elasticsearch_username: str = "elastic"
     elasticsearch_password: str = "local-only-dev-password"
@@ -133,7 +134,11 @@ class Settings(BaseSettings):
         return value
 
     @field_validator(
-        "embedding_revision", "reranker_revision", "elasticsearch_ca_certs", mode="before"
+        "embedding_revision",
+        "reranker_revision",
+        "elasticsearch_ca_certs",
+        "agent_usage_log_file",
+        mode="before",
     )
     @classmethod
     def _blank_to_none(cls, value: object) -> object:

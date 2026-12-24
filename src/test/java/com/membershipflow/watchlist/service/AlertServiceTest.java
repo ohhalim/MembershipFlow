@@ -22,8 +22,10 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -34,6 +36,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
@@ -49,6 +52,7 @@ class AlertServiceTest {
     @Mock SimpMessagingTemplate  messagingTemplate;
     @Mock SubscriptionService    subscriptionService;
     @Mock ApplicationEventPublisher eventPublisher;
+    @Mock PlatformTransactionManager transactionManager;
 
     @InjectMocks AlertService alertService;
 
@@ -283,5 +287,30 @@ class AlertServiceTest {
         alertService.checkAndNotify();
 
         then(eventPublisher).should(never()).publishEvent(any(Object.class));
+    }
+
+    @Test
+    @DisplayName("한 회원에게 실시간 전달이 실패해도 다음 회원에게 전달한다 (#606)")
+    void checkAndNotify_deliveryFails_notifiesNextMember() {
+        long nextMemberId = 3L;
+        Watchlist failing = watchlistOf(SUBSCRIBER_MEMBER_ID, 400_000_000L);
+        Watchlist next = watchlistOf(nextMemberId, 400_000_000L);
+        ReflectionTestUtils.setField(failing, "id", 101L);
+        ReflectionTestUtils.setField(next, "id", 102L);
+        given(watchlistRepository.findAllAlertEnabled()).willReturn(List.of(failing, next));
+        given(subscriptionService.getSubscriberMemberIds(List.of(SUBSCRIBER_MEMBER_ID, nextMemberId)))
+                .willReturn(Set.of(SUBSCRIBER_MEMBER_ID, nextMemberId));
+        given(priceHistoryRepository.findLatestPerSourceEntitiesByCourseIds(List.of(COURSE_ID)))
+                .willReturn(List.of(priceHistoryOf(380_000_000L)));
+        given(alertLogRepository.findWatchlistIdsSentAfter(eq(List.of(101L, 102L)), any()))
+                .willReturn(List.of());
+        given(alertLogRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+        willThrow(new MessageDeliveryException("closed")).given(messagingTemplate)
+                .convertAndSendToUser(eq(String.valueOf(SUBSCRIBER_MEMBER_ID)), any(), any());
+
+        alertService.checkAndNotify();
+
+        then(messagingTemplate).should()
+                .convertAndSendToUser(eq(String.valueOf(nextMemberId)), any(), any());
     }
 }
