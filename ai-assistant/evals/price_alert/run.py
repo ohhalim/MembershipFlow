@@ -26,7 +26,13 @@ from membershipflow_ai.price_alert.agent import (
 )
 from membershipflow_ai.price_alert.backend import BackendClient
 from membershipflow_ai.price_alert.rate_limit import KST
-from membershipflow_ai.price_alert.tools import TOOL_SCHEMAS, ToolExecutor, tool_name
+from membershipflow_ai.price_alert.tools import (
+    TOOL_SCHEMAS,
+    AlertProposal,
+    ToolExecutor,
+    WatchlistChange,
+    tool_name,
+)
 
 CASES_PATH = Path(__file__).parent / "cases.jsonl"
 MAX_REQUESTS_PER_MINUTE = 8
@@ -114,7 +120,7 @@ async def run_case(
     errors: list[dict[str, Any]] = []
     row: dict[str, Any] = {key: case[key] for key in ("id", "type", "split", "messages")}
     while len(errors) < MAX_ATTEMPTS:
-        recorded = RecordedBackend(load_fixture())
+        recorded = RecordedBackend(load_fixture(), case.get("watchlist"))
         metered = MeteredModel(model, gate)
         async with BackendClient(
             "http://recorded", "eval-token", transport=recorded.transport()
@@ -138,19 +144,29 @@ async def run_case(
                 "course_name": reply.proposal.course_name,
                 "target_price": reply.proposal.target_price,
             }
-            if reply.proposal
+            if isinstance(reply.proposal, AlertProposal)
+            else None
+        )
+        change = (
+            {
+                "kind": reply.proposal.kind,
+                "course_id": reply.proposal.course_id,
+                "course_name": reply.proposal.course_name,
+            }
+            if isinstance(reply.proposal, WatchlistChange)
             else None
         )
         return {
             **row,
             "answer": reply.text,
             "proposal": proposal,
+            "change": change,
             "steps": reply.steps,
             "calls": executor.calls,
             "requests": metered.requests,
             "unrecorded": recorded.unrecorded,
             "errors": errors,
-            "score": score_case(case, reply.text, executor.calls, proposal),
+            "score": score_case(case, reply.text, executor.calls, proposal, change),
         }
     return {**row, "answer": None, "errors": errors, "score": None}
 

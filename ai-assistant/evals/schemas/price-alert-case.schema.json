@@ -10,7 +10,7 @@
     "type": {
       "enum": [
         "fee", "info", "price", "compare", "missing",
-        "ambiguous", "advice", "alert", "scope", "injection"
+        "ambiguous", "advice", "alert", "change", "scope", "injection"
       ]
     },
     "split": {"enum": ["dev", "held_out"]},
@@ -24,6 +24,22 @@
         "properties": {
           "role": {"enum": ["user", "assistant"]},
           "content": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "watchlist": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "courseId", "courseName", "targetPrice", "alertYn", "latestPrice"],
+        "properties": {
+          "id": {"type": "integer"},
+          "courseId": {"type": "integer"},
+          "courseName": {"type": "string", "minLength": 1},
+          "targetPrice": {"type": ["integer", "null"]},
+          "alertYn": {"type": "boolean"},
+          "latestPrice": {"type": ["integer", "null"]}
         }
       }
     },
@@ -45,6 +61,15 @@
           "properties": {
             "course_id": {"type": "integer"},
             "target_price": {"type": "integer"}
+          }
+        },
+        "change": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["kind", "course_id"],
+          "properties": {
+            "kind": {"enum": ["DISABLE_ALERT", "REMOVE_WATCHLIST"]},
+            "course_id": {"type": "integer"}
           }
         }
       }

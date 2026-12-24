@@ -47,7 +47,7 @@ docker compose logs --no-log-prefix --since 24h ai-agent \
 | `input_tokens`, `output_tokens` | 답을 받은 호출의 토큰 합계. 출력에는 추론 토큰이 들어갑니다 |
 | `total_ms`, `llm_ms`, `tool_ms` | 요청 전체, LLM 호출 합계, 도구 실행 합계(ms) |
 | `tool_errors`, `tools` | 실패한 도구 수, 도구별 이름과 성공 여부와 시간 |
-| `proposal` | 알림 등록 제안을 응답에 담았는지 |
+| `proposal` | 알림 등록, 알림 끄기, 관심 종목 삭제 확인 카드를 응답에 담았는지. 종류는 `tools`의 이름으로 구분합니다 |
 
 | `outcome` | 응답 코드 | 뜻 |
 |---|---|---|
