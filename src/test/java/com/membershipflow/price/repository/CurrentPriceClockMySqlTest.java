@@ -25,7 +25,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 // 운영은 앱이 KST, MySQL이 UTC라 DB 시계가 9시간 늦다 (#439).
-// CI JVM은 UTC라 DB를 -09:00으로 띄워서 같은 차이를 만든다.
+// 테스트 JVM도 KST다. DB는 -09:00으로 띄워서 운영보다 더 늦게 만든다.
 @SpringBootTest
 @Testcontainers(disabledWithoutDocker = true)
 class CurrentPriceClockMySqlTest {
