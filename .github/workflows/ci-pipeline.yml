@@ -10,8 +10,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
 
     steps:
       - name: Checkout code
@@ -19,7 +18,10 @@ jobs:
 
       - name: PR 브랜치 흐름 검증
         if: github.event_name == 'pull_request'
-        run: bash .github/scripts/validate-pr-flow.sh "${{ github.base_ref }}" "${{ github.head_ref }}"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: bash .github/scripts/validate-pr-flow.sh "$BASE_REF" "$HEAD_REF"
 
       - name: Backend health gate 테스트
         run: bash .github/scripts/wait-for-backend-health-test.sh
