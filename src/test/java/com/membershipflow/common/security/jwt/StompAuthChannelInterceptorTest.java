@@ -12,6 +12,8 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -196,5 +198,31 @@ class StompAuthChannelInterceptorTest {
         // then
         assertThat(result).isSameAs(message);
         then(jwtTokenProvider).shouldHaveNoInteractions();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StompCommand.class, mode = EnumSource.Mode.EXCLUDE,
+            names = {"CONNECT", "STOMP", "SUBSCRIBE", "UNSUBSCRIBE", "DISCONNECT"})
+    @DisplayName("허용 목록에 없는 명령은 버린다")
+    void commandOutsideAllowlist_isDropped(StompCommand command) {
+        assertThat(interceptor.preSend(messageWithCommand(command), channel)).isNull();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StompCommand.class, names = {"CONNECT", "STOMP", "UNSUBSCRIBE", "DISCONNECT"})
+    @DisplayName("연결과 구독 해제, 종료 명령은 통과한다")
+    void connectionCommands_pass(StompCommand command) {
+        assertThat(interceptor.preSend(messageWithCommand(command), channel)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("연결 유지 신호는 통과한다")
+    void heartbeat_passes() {
+        StompHeaderAccessor accessor = StompHeaderAccessor.createForHeartbeat();
+        accessor.setLeaveMutable(true);
+        Message<byte[]> message =
+                MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThat(interceptor.preSend(message, channel)).isSameAs(message);
     }
 }
