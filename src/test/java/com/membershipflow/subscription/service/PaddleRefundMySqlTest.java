@@ -166,6 +166,33 @@ class PaddleRefundMySqlTest {
         then(paymentsClient).should(never()).ensureSubscriptionCanceled(any());
     }
 
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    @DisplayName("환불로 끝난 이용은 뒤이어 온 구독 변경 이벤트로 되살아나지 않는다 (#607)")
+    void subscriptionUpdatedAfterRefund_doesNotRestoreAccess(boolean cancelScheduled) {
+        if (cancelScheduled) {
+            jdbc.update("UPDATE subscription SET status = 'CANCELLED', cancelled_at = ?", now.minusDays(1));
+        }
+        handle("evt_1", adjustment("adjustment.created", "refund", "approved", "full", price, "txn_1"));
+
+        handle("evt_2", subscriptionUpdated(cancelScheduled));
+
+        assertThat(hasAccess()).isFalse();
+        assertThat(processed("evt_2")).isTrue();
+    }
+
+    @Test
+    @DisplayName("지난 결제만 환불한 구독은 구독 변경 이벤트를 그대로 반영한다 (#607)")
+    void subscriptionUpdatedAfterEarlierRefund_isApplied() {
+        insertPayment("txn_2", now.minusDays(1));
+        handle("evt_1", adjustment("adjustment.created", "refund", "approved", "full", price, "txn_1"));
+
+        handle("evt_2", subscriptionUpdated(true));
+
+        assertThat(hasAccess()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT status FROM subscription", String.class)).isEqualTo("CANCELLED");
+    }
+
     @Test
     @DisplayName("다시 구독한 뒤 예전 결제의 환불이 와도 새 구독은 유지하고 예전 구독만 해지한다")
     void refundOfPreviousSubscription_keepsNewSubscription() {
@@ -216,6 +243,16 @@ class PaddleRefundMySqlTest {
     private void handle(String eventId, String event) {
         handler.handle(event.replaceFirst("\\{", "{\"event_id\":\"" + eventId + "\",\"occurred_at\":\""
                 + now.atZone(SERVICE_ZONE).toOffsetDateTime() + "\","), "signed");
+    }
+
+    private String subscriptionUpdated(boolean cancelScheduled) {
+        String periodEnd = now.plusDays(27).atZone(SERVICE_ZONE).toOffsetDateTime().toString();
+        return """
+                {"event_type":"subscription.updated","data":{"id":"sub_1","status":"active",
+                 "collection_mode":"automatic","currency_code":"KRW","next_billed_at":%s,
+                 "items":[{"quantity":1,"price":{"id":"pri_monthly"}}],"scheduled_change":%s}}""".formatted(
+                cancelScheduled ? null : "\"" + periodEnd + "\"",
+                cancelScheduled ? "{\"action\":\"cancel\",\"effective_at\":\"" + periodEnd + "\"}" : null);
     }
 
     private String adjustment(String eventType, String action, String status, String type,

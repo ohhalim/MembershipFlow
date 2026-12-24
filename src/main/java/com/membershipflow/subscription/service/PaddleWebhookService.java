@@ -246,6 +246,11 @@ public class PaddleWebhookService {
 
     private void syncActiveSubscription(JsonNode data, Subscription subscription,
                                         LocalDateTime occurredAt) {
+        if (refundService.isEndedByRefund(subscription)) {
+            log.info("Paddle 환불로 끝난 이용, 구독 변경 이벤트로 되살리지 않음: subscriptionId={}",
+                    subscription.getExternalSubscriptionId());
+            return;
+        }
         JsonNode scheduledChange = data.path("scheduled_change");
         if ("cancel".equals(scheduledChange.path("action").asText())) {
             subscription.schedulePaddleCancellation(
