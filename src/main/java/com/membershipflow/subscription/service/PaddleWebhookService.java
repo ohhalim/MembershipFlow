@@ -22,6 +22,7 @@ import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Slf4j
@@ -51,7 +52,7 @@ public class PaddleWebhookService {
     private final PaddleCouponDiscount couponDiscount;
     private final PaddleRefundService refundService;
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Optional<RefundedSubscription> handle(String rawBody, String signatureHeader) {
         verifier.verify(rawBody, signatureHeader);
         JsonNode event = parse(rawBody);
@@ -245,6 +246,11 @@ public class PaddleWebhookService {
 
     private void syncActiveSubscription(JsonNode data, Subscription subscription,
                                         LocalDateTime occurredAt) {
+        if (refundService.isEndedByRefund(subscription)) {
+            log.info("Paddle 환불로 끝난 이용, 구독 변경 이벤트로 되살리지 않음: subscriptionId={}",
+                    subscription.getExternalSubscriptionId());
+            return;
+        }
         JsonNode scheduledChange = data.path("scheduled_change");
         if ("cancel".equals(scheduledChange.path("action").asText())) {
             subscription.schedulePaddleCancellation(

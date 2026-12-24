@@ -16,6 +16,9 @@ public interface PaymentHistoryRepository extends JpaRepository<PaymentHistory, 
 
     Optional<PaymentHistory> findByExternalTransactionId(String externalTransactionId);
 
+    Optional<PaymentHistory> findFirstBySubscriptionIdAndStatusNotOrderByBilledAtDescIdDesc(
+            Long subscriptionId, PaymentStatus status);
+
     boolean existsBySubscriptionIdAndStatusAndBilledAtAfter(
             Long subscriptionId, PaymentStatus status, LocalDateTime billedAt);
 
