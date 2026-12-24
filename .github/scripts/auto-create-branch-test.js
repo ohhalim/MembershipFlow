@@ -32,6 +32,7 @@ function passesValidation(branch) {
 function fakeGitHub({ branches = [], comments = [], openPulls = [], failOn } = {}) {
   const state = {
     branches: [...branches],
+    bases: [],
     comments: [...comments],
     openPulls: [...openPulls],
     commentWrites: 0,
@@ -47,8 +48,8 @@ function fakeGitHub({ branches = [], comments = [], openPulls = [], failOn } = {
       getRef: async ({ ref }) => ({ data: { object: { sha: `sha-of-${ref}` } } }),
       createRef: async ({ ref, sha }) => {
         guard('createRef');
-        assert.equal(sha, 'sha-of-heads/develop');
         state.branches.push(ref.replace('refs/heads/', ''));
+        state.bases.push(sha.replace('sha-of-heads/', ''));
       },
     },
     issues: {
@@ -246,4 +247,17 @@ test('릴리즈는 브랜치 없이 PR을 만들고 본문을 고쳐도 다시 �
   assert.equal(state.createdPulls, 1);
   assert.deepEqual(state.branches, []);
   assert.equal(state.comments.length, 1);
+});
+
+test('긴급 수정 브랜치는 main에서, 나머지는 develop에서 만든다', async () => {
+  for (const [title, base] of [
+    ['hotfix: 제목', 'main'],
+    ['[Hotfix]: 제목', 'main'],
+    ['fix: 제목', 'develop'],
+    ['제목', 'develop'],
+  ]) {
+    const { state, send } = fakeGitHub();
+    await send('opened', issueOf({ title }));
+    assert.deepEqual(state.bases, [base], title);
+  }
 });

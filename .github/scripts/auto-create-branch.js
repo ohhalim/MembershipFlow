@@ -116,8 +116,9 @@ async function writeComment({ github, context }, issueNumber, previous, state, t
   }
 }
 
-async function createBranch({ github, context }, branch) {
-  const { data: base } = await github.rest.git.getRef({ ...context.repo, ref: 'heads/develop' });
+async function createBranch({ github, context }, { type, branch }) {
+  const ref = type === 'hotfix' ? 'heads/main' : 'heads/develop';
+  const { data: base } = await github.rest.git.getRef({ ...context.repo, ref });
   await github.rest.git.createRef({
     ...context.repo,
     ref: `refs/heads/${branch}`,
@@ -184,7 +185,7 @@ async function run({ github, context, core }) {
       const url = await openReleasePullRequest(client, issue);
       result = `별도 release 브랜치 없이 \`develop → main\` PR을 생성했습니다: ${url}`;
     } else {
-      await createBranch(client, decision.branch);
+      await createBranch(client, decision);
       const note = decision.typeSource === 'default' ? ` ${describeType(decision)}` : '';
       result = `브랜치 \`${decision.branch}\` 가 생성되었습니다.${note}`;
     }
