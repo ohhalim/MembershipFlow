@@ -61,10 +61,10 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
             return true;
         }
         return switch (accessor.getCommand()) {
-            case SEND -> false;
+            case CONNECT, STOMP, UNSUBSCRIBE, DISCONNECT -> true;
             case SUBSCRIBE -> accessor.getUser() != null
                     && ALLOWED_SUBSCRIPTIONS.contains(accessor.getDestination());
-            default -> true;
+            default -> false;
         };
     }
 

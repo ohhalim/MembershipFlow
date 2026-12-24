@@ -20,7 +20,12 @@ from membershipflow_ai.price_alert.backend import (
     BackendUnavailable,
 )
 from membershipflow_ai.price_alert.rate_limit import DailyLimiter, now_kst
-from membershipflow_ai.price_alert.tools import AlertProposal, ToolExecutor
+from membershipflow_ai.price_alert.tools import AlertProposal
+from membershipflow_ai.price_alert.usage import (
+    TimedToolExecutor,
+    configure_usage_log,
+    log_chat_usage,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +100,7 @@ def create_app(
     logging.basicConfig(
         level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s"
     )
+    configure_usage_log(settings.agent_usage_log_file)
     tool_model = (
         model
         if model is not None
@@ -117,6 +123,7 @@ def create_app(
         return {"status": "UP"}
 
     @app.post("/agent/chat", response_model=ChatResponse)
+    @log_chat_usage
     async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         token = _access_token(request)
         if token is None:
@@ -138,7 +145,7 @@ def create_app(
                     status_code=429, detail="오늘 사용할 수 있는 횟수를 모두 사용했습니다"
                 )
             try:
-                reply = await agent.reply(_history(body.messages), ToolExecutor(backend))
+                reply = await agent.reply(_history(body.messages), TimedToolExecutor(backend))
             except BackendUnauthorized as exc:
                 limiter.release(member.id)
                 raise HTTPException(status_code=401, detail="로그인이 필요합니다") from exc

@@ -27,6 +27,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+mcp = [
+  "mcp>=2.2.0,<3",
+]
 models = [
   "sentence-transformers>=5.1.0",
 ]
@@ -47,6 +50,7 @@ dev = [
 
 [project.scripts]
 membershipflow-ai = "membershipflow_ai.cli.main:main"
+membershipflow-mcp = "membershipflow_ai.mcp_server.server:main"
 
 [build-system]
 requires = ["hatchling"]
