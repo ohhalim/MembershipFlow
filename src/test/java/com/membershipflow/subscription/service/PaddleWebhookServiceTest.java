@@ -23,6 +23,7 @@ import com.membershipflow.subscription.entity.PaymentProvider;
 import com.membershipflow.subscription.entity.Subscription;
 import com.membershipflow.subscription.entity.SubscriptionPlan;
 import com.membershipflow.subscription.entity.SubscriptionStatus;
+import com.membershipflow.subscription.repository.PaddleAdjustmentRepository;
 import com.membershipflow.subscription.repository.PaddleCheckoutAttemptRepository;
 import com.membershipflow.subscription.repository.PaymentHistoryRepository;
 import com.membershipflow.subscription.repository.PaymentWebhookEventRepository;
@@ -49,6 +50,7 @@ class PaddleWebhookServiceTest {
     @Mock SubscriptionRepository subscriptionRepository;
     @Mock PaymentHistoryRepository paymentHistoryRepository;
     @Mock PaymentWebhookEventRepository webhookEventRepository;
+    @Mock PaddleAdjustmentRepository adjustmentRepository;
 
     private PaddleWebhookService service;
     private PaddleCheckoutAttempt attempt;
@@ -60,7 +62,8 @@ class PaddleWebhookServiceTest {
                 new ObjectMapper(), verifier, priceResolver, attemptRepository,
                 subscriptionRepository, paymentHistoryRepository, webhookEventRepository,
                 new PaddleCouponDiscount("dsc_attendance"),
-                new PaddleRefundService(paymentHistoryRepository, subscriptionRepository));
+                new PaddleRefundService(
+                        paymentHistoryRepository, subscriptionRepository, adjustmentRepository));
 
         Member member = Member.builder().id(10L).email("buyer@test.com").build();
         SubscriptionPlan plan = mock(SubscriptionPlan.class);

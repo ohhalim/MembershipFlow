@@ -3,13 +3,16 @@ package com.membershipflow.subscription.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.membershipflow.common.exception.BusinessException;
 import com.membershipflow.common.exception.ErrorCode;
+import com.membershipflow.subscription.entity.PaddleAdjustment;
 import com.membershipflow.subscription.entity.PaymentHistory;
 import com.membershipflow.subscription.entity.PaymentStatus;
 import com.membershipflow.subscription.entity.Subscription;
 import com.membershipflow.subscription.entity.SubscriptionStatus;
+import com.membershipflow.subscription.repository.PaddleAdjustmentRepository;
 import com.membershipflow.subscription.repository.PaymentHistoryRepository;
 import com.membershipflow.subscription.repository.SubscriptionRepository;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -22,36 +25,47 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class PaddleRefundService {
 
-    private static final Set<String> MONEY_RETURNED =
-            Set.of("refund", "chargeback", "chargeback_warning");
+    private static final String REFUND = "refund";
+    private static final String CHARGEBACK = "chargeback";
+    private static final String CHARGEBACK_WARNING = "chargeback_warning";
+    private static final Set<String> MONEY_RETURNED = Set.of(REFUND, CHARGEBACK, CHARGEBACK_WARNING);
+    private static final String PAYMENT_CURRENCY = "KRW";
 
     private final PaymentHistoryRepository paymentHistoryRepository;
     private final SubscriptionRepository subscriptionRepository;
+    private final PaddleAdjustmentRepository adjustmentRepository;
 
     @Transactional
     public Optional<String> apply(JsonNode data, LocalDateTime occurredAt) {
         String transactionId = data.path("transaction_id").asText();
         String action = data.path("action").asText();
-        String status = data.path("status").asText();
-        if (!MONEY_RETURNED.contains(action) || !"approved".equals(status)) {
+        if (!MONEY_RETURNED.contains(action)) {
             log.info("Paddle 이용 종료 대상이 아닌 조정: transactionId={}, action={}, status={}",
-                    transactionId, action, status);
+                    transactionId, action, data.path("status").asText());
             return Optional.empty();
         }
-        PaymentHistory payment = paymentHistoryRepository.findByExternalTransactionId(transactionId)
-                .orElseThrow(() -> {
-                    log.warn("Paddle 결제 기록이 없는 환불, 재전송 요청: transactionId={}", transactionId);
-                    return new BusinessException(ErrorCode.PAYMENT_WEBHOOK_RETRY_REQUIRED);
-                });
-        if (!returnsWholePayment(data, payment)) {
-            log.info("Paddle 일부 환불, 이용 유지: transactionId={}", transactionId);
-            return Optional.empty();
-        }
-
         String subscriptionId = data.path("subscription_id").asText(null);
         Subscription subscription = subscriptionRepository
                 .findByExternalSubscriptionIdForUpdate(subscriptionId)
                 .orElse(null);
+        PaymentHistory payment = paymentHistoryRepository
+                .findByExternalTransactionIdForUpdate(transactionId)
+                .orElse(null);
+        PaddleAdjustment adjustment = saveAdjustment(data, occurredAt);
+        if (!adjustment.isApproved()) {
+            log.info("Paddle 이용 종료 대상이 아닌 조정: transactionId={}, action={}, status={}",
+                    transactionId, action, adjustment.getStatus());
+            return Optional.empty();
+        }
+        if (payment == null) {
+            log.warn("Paddle 결제 기록이 없는 환불, 재전송 요청: transactionId={}", transactionId);
+            throw new BusinessException(ErrorCode.PAYMENT_WEBHOOK_RETRY_REQUIRED);
+        }
+        if (!isWholeAmountReturned(transactionId, payment.getAmount())) {
+            log.info("Paddle 일부 환불, 이용 유지: transactionId={}", transactionId);
+            return Optional.empty();
+        }
+
         boolean firstNotice = payment.getStatus() != PaymentStatus.CANCELLED;
         payment.refund();
 
@@ -81,9 +95,36 @@ public class PaddleRefundService {
                 .isPresent();
     }
 
-    private boolean returnsWholePayment(JsonNode data, PaymentHistory payment) {
-        return "full".equals(data.path("type").asText())
-                || ("KRW".equals(data.path("currency_code").asText())
-                && data.path("totals").path("total").asInt(-1) >= payment.getAmount());
+    private PaddleAdjustment saveAdjustment(JsonNode data, LocalDateTime occurredAt) {
+        String adjustmentId = data.path("id").asText(null);
+        if (adjustmentId == null) {
+            throw new BusinessException(ErrorCode.PAYMENT_DATA_MISMATCH);
+        }
+        PaddleAdjustment adjustment = adjustmentRepository.findByExternalAdjustmentId(adjustmentId)
+                .orElseGet(() -> new PaddleAdjustment(adjustmentId,
+                        data.path("transaction_id").asText(), data.path("action").asText()));
+        adjustment.sync(data.path("status").asText(), data.path("type").asText(),
+                data.path("currency_code").asText(), data.path("totals").path("total").asInt(),
+                occurredAt);
+        return adjustmentRepository.save(adjustment);
+    }
+
+    private boolean isWholeAmountReturned(String transactionId, int paidAmount) {
+        List<PaddleAdjustment> approved = adjustmentRepository.findByExternalTransactionIdAndStatus(
+                transactionId, PaddleAdjustment.APPROVED);
+        if (approved.stream().anyMatch(PaddleAdjustment::isFull)) {
+            return true;
+        }
+        long returned = sumOf(approved, REFUND)
+                + Math.max(sumOf(approved, CHARGEBACK), sumOf(approved, CHARGEBACK_WARNING));
+        return returned >= paidAmount;
+    }
+
+    private long sumOf(List<PaddleAdjustment> adjustments, String action) {
+        return adjustments.stream()
+                .filter(adjustment -> action.equals(adjustment.getAction()))
+                .filter(adjustment -> PAYMENT_CURRENCY.equals(adjustment.getCurrencyCode()))
+                .mapToLong(PaddleAdjustment::getAmount)
+                .sum();
     }
 }
