@@ -29,6 +29,21 @@ jobs:
       - name: DB 백업 스크립트 테스트
         run: bash .github/scripts/db-backup-test.sh
 
+      - name: 환경변수와 마이그레이션 검사 스크립트 테스트
+        run: |
+          bash .github/scripts/check-compose-env-test.sh
+          bash .github/scripts/check-released-migrations-test.sh
+
+      - name: 환경변수 전달 검사
+        run: bash .github/scripts/check-compose-env.sh
+
+      - name: 배포된 마이그레이션 변경 검사
+        env:
+          RELEASED_REF: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before || 'refs/heads/main' }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$RELEASED_REF"
+          bash .github/scripts/check-released-migrations.sh FETCH_HEAD
+
       - name: Telemetry agent 배포 설정 검증
         env:
           LOKI_REMOTE_WRITE_URL: http://observability:3100/loki/api/v1/push
