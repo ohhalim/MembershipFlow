@@ -8,6 +8,7 @@ import com.membershipflow.common.security.jwt.StompAuthChannelInterceptor;
 import com.membershipflow.member.entity.Member;
 import com.membershipflow.member.entity.MemberRole;
 import java.lang.reflect.Type;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,12 +33,16 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.messaging.converter.MappingJackson2MessageConverter;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
+import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHttpHeaders;
+import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 
 @SpringBootTest(
@@ -140,6 +146,36 @@ class WebSocketAlertDeliveryTest {
         while ((next = owner.poll(300, TimeUnit.MILLISECONDS)) != null) {
             assertThat(next).doesNotContainEntry("courseName", "위조");
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StompCommand.class, names = {"SEND", "MESSAGE"})
+    @DisplayName("클라이언트가 직접 만든 프레임은 회원에게 전달되지 않는다")
+    void clientFrameIsDropped(StompCommand command) throws Exception {
+        BlockingQueue<Map<String, Object>> owner = subscribe(connect(5L), ALERT);
+        sendUntilReceived(5L, owner);
+        owner.clear();
+        BlockingQueue<String> replies = new LinkedBlockingQueue<>();
+        WebSocketSession client = new StandardWebSocketClient().execute(new TextWebSocketHandler() {
+            @Override
+            protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+                replies.add(message.getPayload());
+            }
+        }, new WebSocketHttpHeaders(), URI.create("ws://localhost:" + port + "/ws/websocket"))
+                .get(5, TimeUnit.SECONDS);
+        String body = "{\"courseName\":\"forged\"}";
+
+        client.sendMessage(new TextMessage("CONNECT\naccept-version:1.2\nhost:localhost\n\n\0"));
+        assertThat(replies.poll(5, TimeUnit.SECONDS)).startsWith("CONNECTED");
+        client.sendMessage(new TextMessage(command + "\ndestination:/user/5/queue/alert\n"
+                + "subscription:sub-0\nmessage-id:1\ncontent-type:application/json\n"
+                + "content-length:" + body.length() + "\n\n" + body + "\0"));
+
+        Map<String, Object> next;
+        while ((next = owner.poll(500, TimeUnit.MILLISECONDS)) != null) {
+            assertThat(next).doesNotContainEntry("courseName", "forged");
+        }
+        client.close();
     }
 
     private StompSession connect(Long memberId) throws Exception {
