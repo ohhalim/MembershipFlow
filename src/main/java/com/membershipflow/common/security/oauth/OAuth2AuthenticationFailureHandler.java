@@ -1,5 +1,7 @@
 package com.membershipflow.common.security.oauth;
 
+import static org.springframework.util.StringUtils.hasText;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -9,6 +11,7 @@ import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -28,7 +31,11 @@ public class OAuth2AuthenticationFailureHandler implements AuthenticationFailure
     @Override
     public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
             AuthenticationException exception) throws IOException {
-        log.error("OAuth2 authentication failed", exception);
+        if (isAuthorizationResponse(request)) {
+            log.error("OAuth2 authentication failed", exception);
+        } else {
+            log.warn("OAuth2 callback without authorization response");
+        }
         String message = URLEncoder.encode(
                 Objects.requireNonNullElse(exception.getMessage(), DEFAULT_ERROR), StandardCharsets.UTF_8);
         String targetUrl = UriComponentsBuilder.fromUriString(redirectUri)
@@ -37,5 +44,11 @@ public class OAuth2AuthenticationFailureHandler implements AuthenticationFailure
                 .build()
                 .toUriString();
         response.sendRedirect(targetUrl);
+    }
+
+    private boolean isAuthorizationResponse(HttpServletRequest request) {
+        return hasText(request.getParameter(OAuth2ParameterNames.STATE))
+                && (hasText(request.getParameter(OAuth2ParameterNames.CODE))
+                        || hasText(request.getParameter(OAuth2ParameterNames.ERROR)));
     }
 }
