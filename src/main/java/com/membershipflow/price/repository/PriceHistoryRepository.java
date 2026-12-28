@@ -93,56 +93,18 @@ public interface PriceHistoryRepository extends JpaRepository<PriceHistory, Long
         return findLatestPerSourceEntitiesByCourseIdsBetween(courseIds, now.minus(CURRENT_PRICE_WINDOW), now);
     }
 
-    // 차트 — DAY 집계
     @Query(value = """
-            SELECT DATE(collected_at) as date,
-                   ROUND(AVG(price)) as avgPrice,
-                   MIN(price) as minPrice,
-                   MAX(price) as maxPrice,
-                   COUNT(*) as cnt
+            SELECT DATE(collected_at) AS date,
+                   MIN(price) AS minPrice,
+                   MAX(price) AS maxPrice,
+                   SUM(price) AS priceSum,
+                   COUNT(*) AS cnt
             FROM price_history
             WHERE course_id = :courseId
               AND collected_at BETWEEN :from AND :to
-            GROUP BY DATE(collected_at)
-            ORDER BY date
+            GROUP BY DATE(collected_at), source_id
             """, nativeQuery = true)
-    List<Object[]> findChartByDay(
-            @Param("courseId") Long courseId,
-            @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to);
-
-    // 차트 — WEEK 집계
-    @Query(value = """
-            SELECT DATE(MIN(collected_at)) as date,
-                   ROUND(AVG(price)) as avgPrice,
-                   MIN(price) as minPrice,
-                   MAX(price) as maxPrice,
-                   COUNT(*) as cnt
-            FROM price_history
-            WHERE course_id = :courseId
-              AND collected_at BETWEEN :from AND :to
-            GROUP BY YEARWEEK(collected_at, 1)
-            ORDER BY date
-            """, nativeQuery = true)
-    List<Object[]> findChartByWeek(
-            @Param("courseId") Long courseId,
-            @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to);
-
-    // 차트 — MONTH 집계
-    @Query(value = """
-            SELECT DATE(MIN(collected_at)) as date,
-                   ROUND(AVG(price)) as avgPrice,
-                   MIN(price) as minPrice,
-                   MAX(price) as maxPrice,
-                   COUNT(*) as cnt
-            FROM price_history
-            WHERE course_id = :courseId
-              AND collected_at BETWEEN :from AND :to
-            GROUP BY DATE_FORMAT(collected_at, '%Y-%m')
-            ORDER BY date
-            """, nativeQuery = true)
-    List<Object[]> findChartByMonth(
+    List<Object[]> findDailySourcePrices(
             @Param("courseId") Long courseId,
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to);
