@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -147,7 +148,7 @@ class CourseServiceTest {
         given(priceService.getLatestBySource(COURSE_ID)).willReturn(List.of(
                 new com.membershipflow.price.dto.LatestSourcePriceResponse(
                         "비활성거래소", "http://disabled.example", 100_000_000L,
-                        LocalDateTime.of(2026, 7, 7, 6, 0), false),
+                        LocalDateTime.of(2026, 7, 7, 6, 0), false, false),
                 new com.membershipflow.price.dto.LatestSourcePriceResponse(
                         "동아골프", "http://donga.com", 450_000_000L,
                         LocalDateTime.of(2026, 7, 7, 7, 0)),
@@ -228,6 +229,48 @@ class CourseServiceTest {
 
         // then
         assertThat(detail.latestPrice()).isEqualTo(listItem.latestPrice());
+    }
+
+    @Test
+    @DisplayName("목록은 한 거래소만 크게 낮은 가격을 대표 가격에서 빼고 확인 필요로 표시한다 (#635)")
+    void search_isolatedLowPrice_isFlaggedAndNotRepresentative() {
+        stubSearch(List.of(
+                new Object[]{COURSE_ID, "동아골프", 520_000_000L},
+                new Object[]{COURSE_ID, "동부회원권", 490_000_000L},
+                new Object[]{COURSE_ID, "프리미엄회원권", 300_000_000L}));
+
+        CourseListItemResponse item = courseService.search(null, null, null, null, null, pageable)
+                .getContent().get(0);
+
+        assertThat(item.latestPrice()).isEqualTo(490_000_000L);
+        assertThat(item.latestPriceSource()).isEqualTo("동부회원권");
+        assertThat(item.sourcePrices()).hasSize(3)
+                .filteredOn(CourseListItemResponse.SourcePriceItem::needsCheck)
+                .extracting(CourseListItemResponse.SourcePriceItem::source)
+                .containsExactly("프리미엄회원권");
+    }
+
+    @Test
+    @DisplayName("상세는 확인 필요 가격을 목록에 남기고 최저가 표시는 다음 가격에 붙인다 (#635)")
+    void getDetail_isolatedLowPrice_marksNextPriceAsLowest() {
+        LocalDateTime collectedAt = LocalDateTime.of(2026, 12, 28, 7, 0);
+        given(courseRepository.findById(COURSE_ID)).willReturn(Optional.of(course));
+        given(priceService.getLatestBySource(COURSE_ID)).willReturn(List.of(
+                new com.membershipflow.price.dto.LatestSourcePriceResponse(
+                        "동부회원권", null, 490_000_000L, collectedAt, true, false),
+                new com.membershipflow.price.dto.LatestSourcePriceResponse(
+                        "프리미엄회원권", null, 300_000_000L, collectedAt, true, true)));
+        given(courseInfoRepository.findByCourseId(COURSE_ID)).willReturn(Optional.empty());
+
+        CourseDetailResponse detail = courseService.getDetail(COURSE_ID);
+
+        assertThat(detail.latestPrice()).isEqualTo(490_000_000L);
+        assertThat(detail.latestPriceSource()).isEqualTo("동부회원권");
+        assertThat(detail.sources()).extracting(
+                        CourseDetailResponse.SourcePrice::sourceName,
+                        CourseDetailResponse.SourcePrice::isLowest,
+                        CourseDetailResponse.SourcePrice::needsCheck)
+                .containsExactly(tuple("동부회원권", true, false), tuple("프리미엄회원권", false, true));
     }
 
     @Test
@@ -457,6 +500,26 @@ class CourseServiceTest {
         assertThat(item.maxPrice()).isEqualTo(460_000_000L);
         assertThat(item.diffAmount()).isEqualTo(30_000_000L);
         assertThat(item.diffRate()).isEqualTo(6.98);
+    }
+
+    @Test
+    @DisplayName("거래소 간 가격 차이와 최대 차이율은 한 거래소만 크게 낮은 가격을 빼고 계산한다 (#635)")
+    void sourceComparisonAndSummary_ignoreIsolatedLowPrice() {
+        MembershipCourse newKorea = buildCourse(1L, "뉴코리아", "경기");
+        given(courseRepository.findAllByActiveTrue()).willReturn(List.of(newKorea));
+        given(priceService.getLatestPerSourceRows(anyList())).willReturn(List.of(
+                new Object[]{1L, "동아골프", 520_000_000L},
+                new Object[]{1L, "동부회원권", 490_000_000L},
+                new Object[]{1L, "프리미엄회원권", 300_000_000L}));
+
+        SourceComparisonItem item = courseService.getSourceComparison(10).get(0);
+
+        assertThat(item.prices()).extracting(SourceComparisonItem.SourcePricePoint::sourceName)
+                .containsExactly("동아골프", "동부회원권");
+        assertThat(item.minPrice()).isEqualTo(490_000_000L);
+        assertThat(item.diffRate()).isEqualTo(6.12);
+        assertThat(courseService.getSummary().maxSpreadRate()).isEqualTo(6.12);
+        assertThat(courseService.getSummary().comparedCourses()).isEqualTo(1);
     }
 
     @Test

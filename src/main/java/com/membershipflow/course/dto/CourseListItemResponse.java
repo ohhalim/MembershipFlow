@@ -27,10 +27,11 @@ public record CourseListItemResponse(
             String source,
             Long price,
             String collectedAt,
-            boolean fresh
+            boolean fresh,
+            boolean needsCheck
     ) {
         public SourcePriceItem(String source, Long price) {
-            this(source, price, null, true);
+            this(source, price, null, true, false);
         }
     }
 }

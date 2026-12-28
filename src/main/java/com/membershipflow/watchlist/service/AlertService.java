@@ -1,6 +1,7 @@
 package com.membershipflow.watchlist.service;
 
 import com.membershipflow.price.entity.PriceHistory;
+import com.membershipflow.price.policy.IsolatedLowPrice;
 import com.membershipflow.price.repository.PriceHistoryRepository;
 import com.membershipflow.subscription.service.SubscriptionService;
 import com.membershipflow.watchlist.dto.AlertResponse;
@@ -24,6 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -80,14 +82,12 @@ public class AlertService {
                 .distinct()
                 .toList();
 
-        // 과목별 최신가 맵 (source별 최신가 중 최저가 PriceHistory 선택)
         Map<Long, PriceHistory> lowestPhByCourse = priceHistoryRepository
                 .findLatestPerSourceEntitiesByCourseIds(courseIds)
                 .stream()
-                .collect(Collectors.toMap(
+                .collect(Collectors.groupingBy(
                         ph -> ph.getCourse().getId(),
-                        ph -> ph,
-                        (a, b) -> a.getPrice() <= b.getPrice() ? a : b));
+                        Collectors.collectingAndThen(Collectors.toList(), AlertService::lowestTrusted)));
         lowestPhByCourse.values().forEach(ph -> Hibernate.initialize(ph.getSource()));
 
         LocalDateTime cutoff = LocalDateTime.now().minus(RESEND_INTERVAL);
@@ -106,6 +106,12 @@ public class AlertService {
             reachedTargets.add(new ReachedTarget(watchlist, triggerPh));
         }
         return reachedTargets;
+    }
+
+    private static PriceHistory lowestTrusted(List<PriceHistory> sourcePrices) {
+        return IsolatedLowPrice.exclude(sourcePrices, PriceHistory::getPrice).stream()
+                .min(Comparator.comparing(PriceHistory::getPrice))
+                .orElseThrow();
     }
 
     private List<AlertLog> save(List<ReachedTarget> reachedTargets) {

@@ -46,6 +46,7 @@ class SourcePrice(Record):
 class CollectedPrice(SourcePrice):
     collected_at: str | None
     fresh: bool
+    needs_check: bool = False
 
 
 class CourseSummary(Record):

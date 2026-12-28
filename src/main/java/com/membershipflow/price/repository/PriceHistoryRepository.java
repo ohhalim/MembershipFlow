@@ -3,13 +3,16 @@ package com.membershipflow.price.repository;
 import com.membershipflow.collect.entity.CrawlSource;
 import com.membershipflow.course.entity.MembershipCourse;
 import com.membershipflow.price.entity.PriceHistory;
+import com.membershipflow.price.policy.IsolatedLowPrice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
 
 public interface PriceHistoryRepository extends JpaRepository<PriceHistory, Long> {
 
@@ -45,46 +48,20 @@ public interface PriceHistoryRepository extends JpaRepository<PriceHistory, Long
         return findLatestBySourceBetween(courseId, now.minus(CURRENT_PRICE_WINDOW), now);
     }
 
-    // 여러 종목의 대표 최신가 배치 조회 (목록 N+1 방지)
-    // 1) 활성 소스의 유효기간 내 가격만 남김
-    // 2) (course, source)별 최신 행 선택
-    // 3) course별 최저가 행 하나를 대표 행으로 선택
-    // 대표 가격·source·collectedAt이 같은 물리 행에서 반환되도록 한다.
-    @Query(value = """
-            SELECT representative.id, representative.course_id, representative.source_id,
-                   representative.price, representative.collected_at, representative.collect_run_id
-            FROM (
-                SELECT latest.id, latest.course_id, latest.source_id, latest.price,
-                       latest.collected_at, latest.collect_run_id,
-                       ROW_NUMBER() OVER (
-                           PARTITION BY latest.course_id
-                           ORDER BY latest.price ASC, latest.collected_at DESC, latest.id DESC
-                       ) AS representative_rn
-                FROM (
-                    SELECT ph.id, ph.course_id, ph.source_id, ph.price,
-                           ph.collected_at, ph.collect_run_id,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY ph.course_id, ph.source_id
-                               ORDER BY ph.collected_at DESC, ph.id DESC
-                           ) AS source_rn
-                    FROM price_history ph
-                    JOIN crawl_source cs ON cs.id = ph.source_id
-                    WHERE ph.course_id IN (:courseIds)
-                      AND cs.active = TRUE
-                      AND ph.collected_at BETWEEN :freshFrom
-                                               AND :now
-                ) latest
-                WHERE latest.source_rn = 1
-            ) representative
-            WHERE representative.representative_rn = 1
-            """, nativeQuery = true)
-    List<PriceHistory> findLatestByCourseIdsBetween(@Param("courseIds") List<Long> courseIds,
-                                                    @Param("freshFrom") LocalDateTime freshFrom,
-                                                    @Param("now") LocalDateTime now);
-
     default List<PriceHistory> findLatestByCourseIds(List<Long> courseIds) {
-        LocalDateTime now = LocalDateTime.now();
-        return findLatestByCourseIdsBetween(courseIds, now.minus(CURRENT_PRICE_WINDOW), now);
+        return findLatestPerSourceEntitiesByCourseIds(courseIds).stream()
+                .collect(Collectors.groupingBy(ph -> ph.getCourse().getId()))
+                .values().stream()
+                .map(PriceHistoryRepository::representative)
+                .toList();
+    }
+
+    private static PriceHistory representative(List<PriceHistory> sourcePrices) {
+        return IsolatedLowPrice.exclude(sourcePrices, PriceHistory::getPrice).stream()
+                .min(Comparator.comparing(PriceHistory::getPrice)
+                        .thenComparing(PriceHistory::getCollectedAt, Comparator.reverseOrder())
+                        .thenComparing(PriceHistory::getId, Comparator.reverseOrder()))
+                .orElseThrow();
     }
 
     // 여러 종목의 (종목, 소스)별 최신 PriceHistory 배치 조회 — 목표가 알림의 최저가 선택용

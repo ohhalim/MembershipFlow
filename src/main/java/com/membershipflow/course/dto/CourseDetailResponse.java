@@ -37,11 +37,12 @@ public record CourseDetailResponse(
             Long price,
             String updatedAt,
             boolean isLowest,
-            boolean fresh
+            boolean fresh,
+            boolean needsCheck
     ) {
         public SourcePrice(String sourceName, String sourceUrl, Long price,
                            String updatedAt, boolean isLowest) {
-            this(sourceName, sourceUrl, price, updatedAt, isLowest, true);
+            this(sourceName, sourceUrl, price, updatedAt, isLowest, true, false);
         }
     }
 
@@ -71,6 +72,7 @@ public record CourseDetailResponse(
                 .toList();
 
         Long minPrice = freshPrices.stream()
+                .filter(p -> !p.needsCheck())
                 .map(com.membershipflow.price.dto.LatestSourcePriceResponse::price)
                 .filter(p -> p != null)
                 .min(Long::compareTo)
@@ -83,7 +85,8 @@ public record CourseDetailResponse(
                         p.price(),
                         p.collectedAt() != null ? p.collectedAt().toString() : null,
                         minPrice != null && minPrice.equals(p.price()),
-                        p.fresh()
+                        p.fresh(),
+                        p.needsCheck()
                 ))
                 .toList();
 
