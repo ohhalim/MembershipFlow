@@ -102,7 +102,7 @@ class PriceServiceTest {
         // given
         LocalDate today = LocalDate.now();
         given(courseRepository.findById(1L)).willReturn(Optional.of(course));
-        given(priceHistoryRepository.findChartByDay(eq(1L), any(), any()))
+        given(priceHistoryRepository.findDailySourcePrices(eq(1L), any(), any()))
                 .willReturn(List.of());
 
         // when
@@ -113,7 +113,7 @@ class PriceServiceTest {
         assertThat(result.interval()).isEqualTo("DAY");
         assertThat(result.from()).isEqualTo(today.minusDays(7));
         assertThat(result.subscriptionRequired()).isTrue();
-        verify(priceHistoryRepository).findChartByDay(eq(1L), any(), any());
+        verify(priceHistoryRepository).findDailySourcePrices(eq(1L), any(), any());
     }
 
     @Test
@@ -122,7 +122,7 @@ class PriceServiceTest {
         // given
         LocalDate today = LocalDate.now();
         given(courseRepository.findById(1L)).willReturn(Optional.of(course));
-        given(priceHistoryRepository.findChartByMonth(eq(1L), any(), any()))
+        given(priceHistoryRepository.findDailySourcePrices(eq(1L), any(), any()))
                 .willReturn(List.of());
 
         // when
@@ -133,7 +133,7 @@ class PriceServiceTest {
         assertThat(result.interval()).isEqualTo("MONTH");
         assertThat(result.from()).isEqualTo(today.minusYears(1));
         assertThat(result.subscriptionRequired()).isFalse();
-        verify(priceHistoryRepository).findChartByMonth(eq(1L), any(), any());
+        verify(priceHistoryRepository).findDailySourcePrices(eq(1L), any(), any());
     }
 
     @Test
@@ -154,7 +154,7 @@ class PriceServiceTest {
     void getChart_nonSubscriberPastEnd_clampsFromToday() {
         LocalDate today = LocalDate.now();
         given(courseRepository.findById(1L)).willReturn(Optional.of(course));
-        given(priceHistoryRepository.findChartByDay(eq(1L), any(), any()))
+        given(priceHistoryRepository.findDailySourcePrices(eq(1L), any(), any()))
                 .willReturn(List.of());
 
         var result = priceService.getChart(
@@ -170,7 +170,7 @@ class PriceServiceTest {
     void getChart_nonSubscriberRecentPeriod_isNotLimited() {
         LocalDate today = LocalDate.now();
         given(courseRepository.findById(1L)).willReturn(Optional.of(course));
-        given(priceHistoryRepository.findChartByDay(eq(1L), any(), any()))
+        given(priceHistoryRepository.findDailySourcePrices(eq(1L), any(), any()))
                 .willReturn(List.of());
 
         var result = priceService.getChart(1L, today.minusDays(7), today, "DAY", false);
@@ -184,7 +184,7 @@ class PriceServiceTest {
     void getChart_subscriberPastPeriod_isNotLimited() {
         LocalDate to = LocalDate.now().minusDays(100);
         given(courseRepository.findById(1L)).willReturn(Optional.of(course));
-        given(priceHistoryRepository.findChartByDay(eq(1L), any(), any()))
+        given(priceHistoryRepository.findDailySourcePrices(eq(1L), any(), any()))
                 .willReturn(List.of());
 
         var result = priceService.getChart(1L, to.minusDays(7), to, "DAY", true);
