@@ -3,6 +3,7 @@ package com.membershipflow.course.repository;
 import com.membershipflow.course.entity.CourseType;
 import com.membershipflow.course.entity.MembershipCourse;
 import com.membershipflow.course.entity.MembershipType;
+import com.membershipflow.price.policy.IsolatedLowPrice;
 import com.membershipflow.price.repository.PriceHistoryRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -61,10 +62,11 @@ public interface MembershipCourseRepository extends JpaRepository<MembershipCour
                        representative.collected_at AS representative_price_at
                 FROM (
                     SELECT latest.id, latest.course_id, latest.source_id, latest.price, latest.collected_at,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY latest.course_id
-                               ORDER BY latest.price ASC, latest.collected_at DESC, latest.id DESC
-                           ) AS representative_rn
+                           ROW_NUMBER() OVER by_price AS price_rank,
+                           COUNT(*) OVER course_prices >= :minSources
+                               AND MIN(latest.price) OVER course_prices * 100
+                                   < NTH_VALUE(latest.price, 2) OVER course_prices * :minPercentOfNext
+                               AS lowest_isolated
                     FROM (
                         SELECT ph.id, ph.course_id, ph.source_id, ph.price, ph.collected_at,
                                ROW_NUMBER() OVER (
@@ -84,8 +86,14 @@ public interface MembershipCourseRepository extends JpaRepository<MembershipCour
                           AND (:region IS NULL OR filtered.region = :region)
                     ) latest
                     WHERE latest.source_rn = 1
+                    WINDOW by_price AS (
+                        PARTITION BY latest.course_id
+                        ORDER BY latest.price ASC, latest.collected_at DESC, latest.id DESC
+                    ), course_prices AS (
+                        by_price ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+                    )
                 ) representative
-                WHERE representative.representative_rn = 1
+                WHERE representative.price_rank = IF(representative.lowest_isolated, 2, 1)
             ) rp ON rp.course_id = c.id
             LEFT JOIN crawl_source representative_source
                 ON representative_source.id = rp.representative_source_id
@@ -112,13 +120,16 @@ public interface MembershipCourseRepository extends JpaRepository<MembershipCour
             @Param("size") int size,
             @Param("offset") long offset,
             @Param("freshFrom") LocalDateTime freshFrom,
-            @Param("now") LocalDateTime now);
+            @Param("now") LocalDateTime now,
+            @Param("minSources") int minSources,
+            @Param("minPercentOfNext") int minPercentOfNext);
 
     default List<MembershipCourse> searchWithPriceSort(String q, String courseType, String membershipType,
                                                        String region, String sort, int size, long offset) {
         LocalDateTime now = LocalDateTime.now();
         return searchWithPriceSortBetween(q, courseType, membershipType, region, sort, size, offset,
-                now.minus(PriceHistoryRepository.CURRENT_PRICE_WINDOW), now);
+                now.minus(PriceHistoryRepository.CURRENT_PRICE_WINDOW), now,
+                IsolatedLowPrice.MIN_SOURCES, IsolatedLowPrice.MIN_PERCENT_OF_NEXT_PRICE);
     }
 
     @Query(value = """

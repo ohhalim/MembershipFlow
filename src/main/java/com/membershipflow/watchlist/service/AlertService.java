@@ -109,9 +109,7 @@ public class AlertService {
     }
 
     private static PriceHistory lowestTrusted(List<PriceHistory> sourcePrices) {
-        List<Long> prices = sourcePrices.stream().map(PriceHistory::getPrice).toList();
-        return sourcePrices.stream()
-                .filter(ph -> !IsolatedLowPrice.matches(ph.getPrice(), prices))
+        return IsolatedLowPrice.exclude(sourcePrices, PriceHistory::getPrice).stream()
                 .min(Comparator.comparing(PriceHistory::getPrice))
                 .orElseThrow();
     }
