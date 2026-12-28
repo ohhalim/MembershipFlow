@@ -19,6 +19,7 @@ import com.membershipflow.course.repository.MembershipCourseRepository;
 import com.membershipflow.price.dto.PriceChange;
 import com.membershipflow.price.entity.PriceHistory;
 import com.membershipflow.price.event.PriceDataUpdatedEvent;
+import com.membershipflow.price.policy.IsolatedLowPrice;
 import com.membershipflow.price.service.PriceService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.CacheManager;
@@ -143,12 +144,22 @@ public class CourseService {
         return priceService.getLatestPerSourceRows(ids).stream()
                 .collect(Collectors.groupingBy(
                         row -> ((Number) row[0]).longValue(),
-                        Collectors.mapping(
-                                row -> new CourseListItemResponse.SourcePriceItem(
-                                        (String) row[1], ((Number) row[2]).longValue(),
-                                        row.length > 3 ? formatCollectedAt(row[3]) : null,
-                                        true),
-                                Collectors.toList())));
+                        Collectors.collectingAndThen(Collectors.toList(), this::toSourcePriceItems)));
+    }
+
+    private List<CourseListItemResponse.SourcePriceItem> toSourcePriceItems(List<Object[]> rows) {
+        List<Long> prices = rows.stream().map(CourseService::priceOf).toList();
+        return rows.stream()
+                .map(row -> new CourseListItemResponse.SourcePriceItem(
+                        (String) row[1], priceOf(row),
+                        row.length > 3 ? formatCollectedAt(row[3]) : null,
+                        true,
+                        IsolatedLowPrice.matches(priceOf(row), prices)))
+                .toList();
+    }
+
+    private static long priceOf(Object[] row) {
+        return ((Number) row[2]).longValue();
     }
 
     private CourseListItemResponse toCourseListItem(MembershipCourse c,
@@ -189,7 +200,7 @@ public class CourseService {
             List<CourseListItemResponse.SourcePriceItem> sourcePrices) {
         return sourcePrices.stream()
                 .filter(CourseListItemResponse.SourcePriceItem::fresh)
-                .filter(p -> p.price() != null)
+                .filter(p -> p.price() != null && !p.needsCheck())
                 .min(java.util.Comparator.comparing(CourseListItemResponse.SourcePriceItem::price)
                         .thenComparing(p -> p.collectedAt() == null ? "" : p.collectedAt()))
                 .orElse(null);
@@ -257,6 +268,7 @@ public class CourseService {
     private Long resolveDetailPrice(List<com.membershipflow.price.dto.LatestSourcePriceResponse> rawPrices) {
         return rawPrices.stream()
                 .filter(com.membershipflow.price.dto.LatestSourcePriceResponse::fresh)
+                .filter(p -> !p.needsCheck())
                 .map(com.membershipflow.price.dto.LatestSourcePriceResponse::price)
                 .filter(Objects::nonNull)
                 .min(Long::compareTo)
@@ -383,7 +395,8 @@ public class CourseService {
         // getSourceComparison과 동일하게 코스별 소스별 가격을 그룹핑해 재사용
         int comparedCourses = 0;
         double maxSpreadRate = 0.0;
-        for (List<Long> prices : pricesByCourse.values()) {
+        for (List<Long> sourcePrices : pricesByCourse.values()) {
+            List<Long> prices = IsolatedLowPrice.exclude(sourcePrices, Long::longValue);
             if (prices.size() < 2) continue;
             comparedCourses++;
             long minPrice = prices.stream().mapToLong(Long::longValue).min().orElse(0);
@@ -459,7 +472,8 @@ public class CourseService {
                     MembershipCourse c = courseMap.get(courseId);
                     if (c == null) return null;
 
-                    List<SourceComparisonItem.SourcePricePoint> prices = e.getValue();
+                    List<SourceComparisonItem.SourcePricePoint> prices = IsolatedLowPrice.exclude(
+                            e.getValue(), SourceComparisonItem.SourcePricePoint::price);
                     long minPrice = prices.stream()
                             .mapToLong(SourceComparisonItem.SourcePricePoint::price).min().orElse(0);
                     long maxPrice = prices.stream()

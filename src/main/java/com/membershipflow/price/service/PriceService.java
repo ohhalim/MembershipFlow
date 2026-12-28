@@ -9,6 +9,7 @@ import com.membershipflow.price.dto.PriceChange;
 import com.membershipflow.price.dto.PriceChartResponse;
 import com.membershipflow.price.dto.PricePointDto;
 import com.membershipflow.price.entity.PriceHistory;
+import com.membershipflow.price.policy.IsolatedLowPrice;
 import com.membershipflow.price.repository.PriceHistoryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -42,13 +43,16 @@ public class PriceService {
         MembershipCourse course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.COURSE_NOT_FOUND));
         // 코스 상세 단건 조회 - 소스 개수가 4개뿐이라 소스별 매핑 조회 N+1은 문제되지 않는다
-        return priceHistoryRepository.findLatestBySource(courseId).stream()
+        List<PriceHistory> sourcePrices = priceHistoryRepository.findLatestBySource(courseId);
+        List<Long> prices = sourcePrices.stream().map(PriceHistory::getPrice).toList();
+        return sourcePrices.stream()
                 .map(ph -> new LatestSourcePriceResponse(
                         ph.getSource().getName(),
                         sourceUrlResolver.resolve(course, ph.getSource()),
                         ph.getPrice(),
                         ph.getCollectedAt(),
-                        true))
+                        true,
+                        IsolatedLowPrice.matches(ph.getPrice(), prices)))
                 .toList();
     }
 

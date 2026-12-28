@@ -22,6 +22,10 @@ MAX_DETAIL_CHARS = 100
 MAX_GRADE_CHARS = 30
 MAX_GREEN_FEES = 10
 COURSE_INFO_NOTICE = "등록된 소개 자료 기준이며 현재와 다를 수 있습니다"
+NEEDS_CHECK_NOTICE = (
+    "needsCheck인 가격은 다른 거래소보다 크게 낮아 최저가에서 뺐다. "
+    "이 가격을 말할 때는 거래소에 먼저 확인하라고 덧붙인다"
+)
 COURSE_INFO_MISSING = "등록된 요금과 소개 정보가 없습니다"
 NOT_WATCHED = "내 관심 종목에 없는 종목입니다"
 ALERT_ALREADY_OFF = "이미 알림이 꺼져 있습니다"
@@ -206,17 +210,20 @@ class ToolExecutor:
         course_id = GetLatestPrices.model_validate(args).course_id
         prices = await self._backend.latest_prices(course_id)
         fresh = [price for price in prices if price.get("fresh") and price.get("price")]
-        lowest = min(fresh, key=lambda price: int(price["price"]), default=None)
+        trusted = [price for price in fresh if not price.get("needsCheck")]
+        lowest = min(trusted, key=lambda price: int(price["price"]), default=None)
         return {
             "lowest": {"source": lowest.get("sourceName"), "price": lowest.get("price")}
             if lowest
             else None,
+            **({"notice": NEEDS_CHECK_NOTICE} if len(trusted) < len(fresh) else {}),
             "prices": [
                 {
                     "source": price.get("sourceName"),
                     "price": price.get("price"),
                     "collectedAt": price.get("collectedAt"),
                     "fresh": price.get("fresh"),
+                    **({"needsCheck": True} if price.get("needsCheck") else {}),
                 }
                 for price in prices
             ],

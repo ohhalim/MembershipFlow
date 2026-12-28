@@ -15,7 +15,12 @@ from price_alert_fakes import (
 
 from membershipflow_ai.price_alert.agent import STEP_LIMIT_TEXT, PriceAlertAgent, build_tool_model
 from membershipflow_ai.price_alert.backend import BackendClient
-from membershipflow_ai.price_alert.tools import TOOL_SCHEMAS, ToolExecutor, tool_name
+from membershipflow_ai.price_alert.tools import (
+    NEEDS_CHECK_NOTICE,
+    TOOL_SCHEMAS,
+    ToolExecutor,
+    tool_name,
+)
 
 
 class RecordingModel:
@@ -168,6 +173,25 @@ async def test_lowest_price_ignores_stale_and_empty_prices() -> None:
     assert found["lowest"] == {"source": "싼 곳", "price": 20}
     assert len(found["prices"]) == 4
     assert empty == {"lowest": None, "prices": []}
+
+
+async def test_lowest_price_skips_price_that_needs_check() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=[
+                {"sourceName": "크게 낮은 곳", "price": 30, "fresh": True, "needsCheck": True},
+                {"sourceName": "싼 곳", "price": 49, "fresh": True, "needsCheck": False},
+                {"sourceName": "비싼 곳", "price": 52, "fresh": True, "needsCheck": False},
+            ],
+        )
+
+    async with BackendClient("http://backend", "t", transport=httpx.MockTransport(respond)) as api:
+        found = await ToolExecutor(api).run("GetLatestPrices", {"course_id": 1})
+
+    assert found["lowest"] == {"source": "싼 곳", "price": 49}
+    assert found["notice"] == NEEDS_CHECK_NOTICE
+    assert [price.get("needsCheck") for price in found["prices"]] == [True, None, None]
 
 
 async def test_split_text_blocks_are_joined_without_line_breaks() -> None:
