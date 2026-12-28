@@ -9,6 +9,7 @@ import com.membershipflow.member.entity.Member;
 import com.membershipflow.price.entity.PriceHistory;
 import com.membershipflow.price.repository.PriceHistoryRepository;
 import com.membershipflow.subscription.service.SubscriptionService;
+import com.membershipflow.watchlist.entity.AlertLog;
 import com.membershipflow.watchlist.entity.Watchlist;
 import com.membershipflow.watchlist.event.PriceAlertTriggeredEvent;
 import com.membershipflow.watchlist.repository.AlertLogRepository;
@@ -59,6 +60,7 @@ class AlertServiceTest {
     MembershipCourse course;
     CrawlSource source;
     CrawlSource anotherSource;
+    CrawlSource thirdSource;
 
     @BeforeEach
     void setUp() {
@@ -74,6 +76,10 @@ class AlertServiceTest {
                 .build();
         anotherSource = CrawlSource.builder()
                 .name("동아골프").baseUrl("https://example.com")
+                .crawlType(CrawlType.JSOUP).active(true)
+                .build();
+        thirdSource = CrawlSource.builder()
+                .name("쿨거래").baseUrl("https://example.org")
                 .crawlType(CrawlType.JSOUP).active(true)
                 .build();
     }
@@ -140,6 +146,48 @@ class AlertServiceTest {
         then(alertLogRepository).should().save(any());
         then(messagingTemplate).should()
                 .convertAndSendToUser(eq(String.valueOf(SUBSCRIBER_MEMBER_ID)), any(), any());
+    }
+
+    @Test
+    @DisplayName("한 거래소만 크게 낮은 가격으로는 목표가 알림을 발송하지 않는다 (#633)")
+    void checkAndNotify_isolatedLowPrice_doesNotNotify() {
+        givenSubscriberWatches(400_000_000L,
+                priceHistoryOf(source, 490_000_000L),
+                priceHistoryOf(anotherSource, 300_000_000L),
+                priceHistoryOf(thirdSource, 525_000_000L));
+
+        alertService.checkAndNotify();
+
+        then(alertLogRepository).should(never()).save(any());
+        then(messagingTemplate).should(never())
+                .convertAndSendToUser(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("크게 낮은 가격을 빼고 남은 최저가가 목표가에 도달하면 그 가격으로 알림을 발송한다 (#633)")
+    void checkAndNotify_isolatedLowPrice_usesNextLowestPrice() {
+        givenSubscriberWatches(500_000_000L,
+                priceHistoryOf(source, 490_000_000L),
+                priceHistoryOf(anotherSource, 300_000_000L),
+                priceHistoryOf(thirdSource, 525_000_000L));
+        given(alertLogRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+
+        alertService.checkAndNotify();
+
+        ArgumentCaptor<AlertLog> saved = ArgumentCaptor.forClass(AlertLog.class);
+        then(alertLogRepository).should().save(saved.capture());
+        assertThat(saved.getValue().getTriggeredPrice()).isEqualTo(490_000_000L);
+        assertThat(saved.getValue().getSource()).isEqualTo(source);
+    }
+
+    private void givenSubscriberWatches(long targetPrice, PriceHistory... prices) {
+        Watchlist watchlist = watchlistOf(SUBSCRIBER_MEMBER_ID, targetPrice);
+        ReflectionTestUtils.setField(watchlist, "id", 101L);
+        given(watchlistRepository.findAllAlertEnabled()).willReturn(List.of(watchlist));
+        given(subscriptionService.getSubscriberMemberIds(List.of(SUBSCRIBER_MEMBER_ID)))
+                .willReturn(Set.of(SUBSCRIBER_MEMBER_ID));
+        given(priceHistoryRepository.findLatestPerSourceEntitiesByCourseIds(List.of(COURSE_ID)))
+                .willReturn(List.of(prices));
     }
 
     @Test
