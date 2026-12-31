@@ -88,15 +88,11 @@ public class PriceService {
         LocalDateTime toDt   = effectiveTo.atTime(LocalTime.MAX);
         String effectiveInterval = resolveChartInterval(interval, effectiveFrom, effectiveTo);
 
-        List<Object[]> rows = switch (effectiveInterval) {
-            case "WEEK"  -> priceHistoryRepository.findChartByWeek(courseId, fromDt, toDt);
-            case "MONTH" -> priceHistoryRepository.findChartByMonth(courseId, fromDt, toDt);
-            default      -> priceHistoryRepository.findChartByDay(courseId, fromDt, toDt);
-        };
-
-        List<PricePointDto> points = rows.stream()
-                .map(this::toPoint)
-                .toList();
+        List<ChartPoints.DailySourcePrice> dailyPrices =
+                priceHistoryRepository.findDailySourcePrices(courseId, fromDt, toDt).stream()
+                        .map(PriceService::toDailySourcePrice)
+                        .toList();
+        List<PricePointDto> points = ChartPoints.aggregate(dailyPrices, effectiveInterval);
 
         PriceChartResponse.Summary summary = buildSummary(points, courseId, fromDt, toDt);
 
@@ -155,13 +151,13 @@ public class PriceService {
                 row[3] == null ? null : new BigDecimal(row[3].toString()));
     }
 
-    private PricePointDto toPoint(Object[] row) {
-        LocalDate date     = ((java.sql.Date) row[0]).toLocalDate();
-        long avgPrice      = ((BigDecimal) row[1]).longValue();
-        long minPrice      = ((Number) row[2]).longValue();
-        long maxPrice      = ((Number) row[3]).longValue();
-        long count         = ((Number) row[4]).longValue();
-        return new PricePointDto(date, avgPrice, minPrice, maxPrice, count);
+    private static ChartPoints.DailySourcePrice toDailySourcePrice(Object[] row) {
+        return new ChartPoints.DailySourcePrice(
+                ((java.sql.Date) row[0]).toLocalDate(),
+                ((Number) row[1]).longValue(),
+                ((Number) row[2]).longValue(),
+                (BigDecimal) row[3],
+                ((Number) row[4]).longValue());
     }
 
     private PriceChartResponse.Summary buildSummary(List<PricePointDto> points,

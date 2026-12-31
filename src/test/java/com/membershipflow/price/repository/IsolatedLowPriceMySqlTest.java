@@ -8,12 +8,16 @@ import com.membershipflow.course.entity.MembershipCourse;
 import com.membershipflow.course.entity.MembershipType;
 import com.membershipflow.course.repository.MembershipCourseRepository;
 import com.membershipflow.price.dto.LatestSourcePriceResponse;
+import com.membershipflow.price.dto.PricePointDto;
 import com.membershipflow.price.entity.PriceHistory;
 import com.membershipflow.price.service.PriceService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -23,9 +27,11 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -123,6 +129,40 @@ class IsolatedLowPriceMySqlTest {
                 .satisfies(price -> assertThat(price.price()).isEqualTo(300L));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("chartPoints")
+    @DisplayName("그래프는 날짜별로 크게 낮은 한 곳을 빼고 최저가를 고른다")
+    void chartExcludesIsolatedLowPricePerDay(String interval, List<PricePointDto> expected) {
+        MembershipCourse course = course("저가테스트A");
+        prices(course, LocalDate.of(2026, 3, 2), 300, 490, 510, 520);
+        prices(course, LocalDate.of(2026, 3, 4), 300, 500, 510);
+        prices(course, LocalDate.of(2026, 3, 9), 480, 500, 520);
+        prices(course, LocalDate.of(2026, 4, 1), 300, 700);
+
+        var chart = priceService.getChart(course.getId(),
+                LocalDate.of(2026, 3, 1), LocalDate.of(2026, 4, 30), interval, true);
+
+        assertThat(chart.points()).containsExactlyElementsOf(expected);
+        assertThat(chart.summary().minPrice()).isEqualTo(300L);
+        assertThat(chart.summary().maxPrice()).isEqualTo(700L);
+    }
+
+    static Stream<Arguments> chartPoints() {
+        PricePointDto april = new PricePointDto(LocalDate.of(2026, 4, 1), 500, 300, 700, 2);
+        PricePointDto secondWeek = new PricePointDto(LocalDate.of(2026, 3, 9), 500, 480, 520, 3);
+        return Stream.of(
+                Arguments.of("DAY", List.of(
+                        new PricePointDto(LocalDate.of(2026, 3, 2), 455, 490, 520, 4),
+                        new PricePointDto(LocalDate.of(2026, 3, 4), 437, 500, 510, 3),
+                        secondWeek, april)),
+                Arguments.of("WEEK", List.of(
+                        new PricePointDto(LocalDate.of(2026, 3, 2), 447, 490, 520, 7),
+                        secondWeek, april)),
+                Arguments.of("MONTH", List.of(
+                        new PricePointDto(LocalDate.of(2026, 3, 2), 463, 480, 520, 10),
+                        april)));
+    }
+
     private List<MembershipCourse> sorted(String sort) {
         return courseRepository.searchWithPriceSort("저가테스트", null, null, null, sort, 20, 0);
     }
@@ -134,14 +174,22 @@ class IsolatedLowPriceMySqlTest {
                 .membershipType(MembershipType.REGULAR)
                 .build());
         courses.add(course);
+        prices(course, LocalDateTime.now().minusMinutes(1), prices);
+        return course;
+    }
+
+    private void prices(MembershipCourse course, LocalDate date, long... prices) {
+        prices(course, date.atTime(7, 0), prices);
+    }
+
+    private void prices(MembershipCourse course, LocalDateTime collectedAt, long... prices) {
         for (int i = 0; i < prices.length; i++) {
             priceHistoryRepository.save(PriceHistory.builder()
                     .course(course)
                     .source(sources.get(i))
                     .price(prices[i])
-                    .collectedAt(LocalDateTime.now().minusMinutes(1))
+                    .collectedAt(collectedAt)
                     .build());
         }
-        return course;
     }
 }
