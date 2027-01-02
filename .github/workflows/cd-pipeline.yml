@@ -108,6 +108,7 @@ jobs:
             docker compose run --rm --no-deps nginx nginx -t
             bash wait-for-backend-health.sh
             docker compose up -d node-exporter
+            docker compose up -d --no-deps nginx
             docker compose restart nginx
             curl -fsS -o /dev/null --max-time 5 --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1/
 
